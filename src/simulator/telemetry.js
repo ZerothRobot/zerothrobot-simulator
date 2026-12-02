@@ -1,65 +1,132 @@
 // Copyright (c) 2026-2027 zh
 /**
  * 内容：
- *    绘制策略动作曲线并更新仿真状态遥测。
+ *    绘制机体系三轴角速度与三轴姿态角曲线，并更新遥测图例、线速度回读。
  */
 
 import * as THREE from "three";
 
+// 曲线序列：前三项为机体系角速度，后三项为姿态角（度）。
+const TWIST_SERIES = [
+  { label: "ωx", name: "横滚角速度", unit: "rad/s", color: "#c02626" },
+  { label: "ωy", name: "俯仰角速度", unit: "rad/s", color: "#1a7f45" },
+  { label: "ωz", name: "偏航角速度", unit: "rad/s", color: "#1499ac" },
+  { label: "roll", name: "横滚角", unit: "°", color: "#0a0a0a" },
+  { label: "pitch", name: "俯仰角", unit: "°", color: "#3aa8b3" },
+  { label: "yaw", name: "偏航角", unit: "°", color: "#6b6b6b" },
+];
+const HISTORY_LENGTH = 90;
+
 export function createTelemetry({ $, getContext }) {
   let lastTelemetryDraw = 0;
-function drawActionChart() {
-  const { simulation } = getContext();
-  const canvas = $("actionChart");
-  const context = canvas.getContext("2d");
-  const { width, height } = canvas;
-  context.clearRect(0, 0, width, height);
-  context.fillStyle = "#eef1ea";
-  context.fillRect(0, 0, width, height);
-  context.strokeStyle = "#d5d9d2";
-  context.lineWidth = 1;
-  for (let row = 1; row < 4; row += 1) { const y = height * row / 4; context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke(); }
-  context.strokeStyle = "#1b888f";
-  context.beginPath(); context.moveTo(0, height / 2); context.lineTo(width, height / 2); context.stroke();
-  const samples = simulation.actionHistory;
-  const palette = ["#050505", "#1b888f", "#16733a", "#6ad5e1", "#9b1c1c", "#646861"];
-  if (samples.length > 1) {
-    for (let joint = 0; joint < simulation.action.length; joint += 1) {
-      context.beginPath();
-      context.strokeStyle = palette[joint % palette.length];
-      context.globalAlpha = joint < 6 ? .78 : .43;
-      samples.forEach((sample, index) => {
-        const x = index * width / (samples.length - 1);
-        const y = height / 2 - THREE.MathUtils.clamp(sample[joint], -1.2, 1.2) * height / 3;
-        if (index) context.lineTo(x, y); else context.moveTo(x, y);
-      });
-      context.stroke();
-    }
-  }
-  context.globalAlpha = 1;
-  $("actionValues").replaceChildren(...Array.from(simulation.action, (value, index) => {
-    const item = document.createElement("span");
-    item.innerHTML = `a${index + 1} <b>${value.toFixed(2)}</b>`;
-    return item;
-  }));
-}
+  const twistHistory = [];
+  const rotation = new THREE.Quaternion();
+  const linear = new THREE.Vector3();
 
-function updateTelemetry() {
-  const { data, terrainSlotSet } = getContext();
-  if (!data) return;
-  $("bodyPosition").textContent = `x ${data.qpos[0].toFixed(2)} · y ${data.qpos[1].toFixed(2)} · z ${data.qpos[2].toFixed(2)}`;
-  $("contactCount").textContent = String(data.ncon ?? 0);
-  let terrainContacts = 0;
-  for (let index = 0; index < data.ncon; index += 1) {
-    const contact = data.contact.get(index);
-    if (contact && (terrainSlotSet.has(contact.geom1) || terrainSlotSet.has(contact.geom2))) terrainContacts += 1;
+  // 图例：颜色点 + 轴名 + 实时数值，和曲线一一对应。
+  const legend = $("twistLegend");
+  const legendValues = TWIST_SERIES.map((series) => {
+    const item = document.createElement("div");
+    item.className = "twist-item";
+    item.innerHTML = `<i style="background:${series.color}" aria-hidden="true"></i><span class="tw">${series.label}</span><output>0.00</output>`;
+    item.title = `${series.name} / ${series.unit}`;
+    legend.append(item);
+    return item.querySelector("output");
+  });
+
+  // MuJoCo 自由关节：qvel[0..2] 是世界系线速度，qvel[3..5] 已机体系角速度。
+  // 线速度旋到机体系，姿态角从四元数解出，统一成"角速度 + 角度"两组。
+  function readTwist(data) {
+    const [w, x, y, z] = [data.qpos[3], data.qpos[4], data.qpos[5], data.qpos[6]];
+    rotation.set(x, y, z, w).invert();
+    linear.set(data.qvel[0], data.qvel[1], data.qvel[2]).applyQuaternion(rotation);
+    const roll = Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y));
+    const pitch = Math.asin(THREE.MathUtils.clamp(2 * (w * y - z * x), -1, 1));
+    const yaw = Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
+    const deg = THREE.MathUtils.radToDeg;
+    return {
+      series: [data.qvel[3], data.qvel[4], data.qvel[5], deg(roll), deg(pitch), deg(yaw)],
+      body: [linear.x, linear.y, linear.z],
+      angles: [deg(roll), deg(pitch)],
+    };
   }
-  $("terrainContactCount").textContent = String(terrainContacts);
-  if (performance.now() - lastTelemetryDraw > 100) {
-    drawActionChart();
+
+  function drawActionChart() {
+    const canvas = $("actionChart");
+    const context = canvas.getContext("2d");
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cssWidth = canvas.clientWidth || 320;
+    const cssHeight = canvas.clientHeight || 132;
+    const pixelWidth = Math.round(cssWidth * dpr);
+    const pixelHeight = Math.round(cssHeight * dpr);
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+    const width = cssWidth, height = cssHeight;
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+    context.strokeStyle = "#ececec";
+    context.lineWidth = 1;
+    for (let row = 1; row < 4; row += 1) { const y = height * row / 4; context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke(); }
+    context.strokeStyle = "#d0d0d0";
+    context.beginPath(); context.moveTo(0, height / 2); context.lineTo(width, height / 2); context.stroke();
+
+    const samples = twistHistory;
+    // 角速度(rad/s)与姿态角(°)量纲差一个数量级，必须各自归一化：
+    // 否则 ±12° 的俯仰会把 ω 压成贴零直线（此前就出现了这个伪影）。
+    let peakOmega = 0.4, peakAngle = 4;
+    for (const sample of samples) {
+      for (let i = 0; i < 3; i += 1) peakOmega = Math.max(peakOmega, Math.abs(sample[i]));
+      for (let i = 3; i < 6; i += 1) peakAngle = Math.max(peakAngle, Math.abs(sample[i]));
+    }
+    const scaleOmega = height / 2 * 0.9 / peakOmega;
+    const scaleAngle = height / 2 * 0.9 / peakAngle;
+    if (samples.length > 1) {
+      TWIST_SERIES.forEach((series, index) => {
+        const scale = index < 3 ? scaleOmega : scaleAngle;
+        context.beginPath();
+        context.strokeStyle = series.color;
+        context.globalAlpha = index < 3 ? .9 : .6;
+        if (index >= 3) context.setLineDash([4, 3]); else context.setLineDash([]);
+        samples.forEach((sample, i) => {
+          const x = i * width / (samples.length - 1);
+          const y = height / 2 - sample[index] * scale;
+          if (i) context.lineTo(x, y); else context.moveTo(x, y);
+        });
+        context.stroke();
+      });
+      context.setLineDash([]);
+    }
+    context.globalAlpha = 1;
+    context.fillStyle = "#9a9a9a";
+    context.font = "10px ui-monospace, Menlo, Consolas, monospace";
+    context.textAlign = "right";
+    context.textBaseline = "middle";
+    context.fillText(`ω ±${peakOmega.toFixed(1)}`, width - 4, 10);
+    context.fillText(`角 ±${peakAngle.toFixed(0)}°`, width - 4, height - 10);
+    context.textAlign = "left";
+  }
+
+  function updateTelemetry() {
+    if (performance.now() - lastTelemetryDraw < 100) return;
+    const { data, terrainSlotSet } = getContext();
+    if (!data) return;
     lastTelemetryDraw = performance.now();
+    const twist = readTwist(data);
+    twistHistory.push(twist.series);
+    if (twistHistory.length > HISTORY_LENGTH) twistHistory.shift();
+    const num = (v) => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);
+    legendValues.forEach((output, index) => { output.textContent = num(twist.series[index]); });
+    $("bodyPosition").textContent = `x ${num(data.qpos[0])} · y ${num(data.qpos[1])} · z ${num(data.qpos[2])} m`;
+    // 控制区回读机体系线速度（与曲线同一份数据）。
+    $("bodyVx").textContent = `${num(twist.body[0])} m/s`;
+    $("bodyVy").textContent = `${num(twist.body[1])} m/s`;
+    $("bodyVz").textContent = `${num(twist.body[2])} m/s`;
+    if ($("monitorPanel").offsetParent) drawActionChart();
   }
-}
 
   return { drawActionChart, updateTelemetry };
 }

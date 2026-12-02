@@ -34,6 +34,9 @@ export function createFixedStepLoop({ step, period, onError, now = () => perform
       return;
     }
     const version = clockVersion;
+    // 粗粒度唤醒（后台定时器节流到 1s）仍按契约追补步数；
+    // 只有分钟级停摆（断点/长时间冻结）才丢弃积压重对时钟，避免恢复时追补成千上万步。
+    if (now() - (origin + completed * period()) > 2000) rebase();
     try {
       await step(isCurrent);
       if (isCurrent() && version === clockVersion) completed += 1;

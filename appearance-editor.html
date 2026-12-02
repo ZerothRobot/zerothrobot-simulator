@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <title>Origo 外观调色台</title>
+    <link rel="icon" href="./favicon.svg" />
+    <link rel="stylesheet" href="./src/appearance-editor/style.css" />
+  </head>
+  <body>
+    <main class="editor">
+      <section class="stage" id="view" aria-label="实时预览"></section>
+
+      <aside class="panel">
+        <header class="panel-head">
+          <h1>外观调色台</h1>
+          <a class="back" href="./simulator/">返回仿真器</a>
+        </header>
+
+        <label class="field">
+          <span>从现有皮肤开始</span>
+          <select id="skinSelect"></select>
+        </label>
+
+        <h2>语义组底色</h2>
+        <div class="groups" id="groupRows"></div>
+
+        <h2>零件覆盖</h2>
+        <label class="field">
+          <span>连杆</span>
+          <select id="linkSelect"></select>
+        </label>
+        <div class="part-editor" id="partEditor"></div>
+
+        <h2>导出</h2>
+        <div class="actions">
+          <button id="exportJson" class="primary">下载外观 JSON</button>
+          <button id="copyJson">复制 JSON</button>
+          <button id="copyCmd">复制 3MF 命令</button>
+        </div>
+        <p class="hint" id="hint">改完下载 JSON，放到 roborigo-appearance/templates/ 下，再跑 sync_web.py 即可入库。</p>
+        <textarea id="output" spellcheck="false" readonly hidden></textarea>
+      </aside>
+    </main>
+    <script type="module" src="./src/appearance-editor/main.js"></script>
+  </body>
+</html>

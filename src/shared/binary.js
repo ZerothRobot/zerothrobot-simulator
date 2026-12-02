@@ -3,9 +3,15 @@
  * 内容：
  *    下载预压缩的二进制资源并在浏览器内解压。
  *    优先读取同路径的 .gz 文件，服务端未提供压缩文件时回退到原始文件。
+ *    下载经 CacheStorage 持久缓存，二次访问免网络。
  */
 
+import { cachedFetch } from "./asset-cache.js";
+
 export const supportsGzipDecompression = () => typeof DecompressionStream === "function";
+
+// 会话内记住没有 .gz 的资源，避免每次加载都重复探测 404。
+const missingGzip = new Set();
 
 async function readTrackedResponse(response, onProgress) {
   if (!response.ok) throw new Error(`资源加载失败 (${response.status})`);
@@ -44,25 +50,27 @@ async function readArrayBuffer(response, path, onProgress) {
 }
 
 export async function fetchBinary(path, onProgress) {
-  if (path.endsWith(".gz")) return decompressGzip(await fetch(path), onProgress);
-  if (supportsGzipDecompression()) {
+  if (path.endsWith(".gz")) return decompressGzip(await cachedFetch(path), onProgress);
+  if (supportsGzipDecompression() && !missingGzip.has(path)) {
     try {
-      const compressed = await fetch(`${path}.gz`);
+      const compressed = await cachedFetch(`${path}.gz`);
       if (compressed.ok && !compressed.headers.get("content-type")?.includes("text/html")) {
         return await decompressGzip(compressed, onProgress);
       }
+      missingGzip.add(path);
     } catch {
       // 压缩资源不可用时回退到原始文件。
+      missingGzip.add(path);
     }
   }
-  return readArrayBuffer(await fetch(path), path, onProgress);
+  return readArrayBuffer(await cachedFetch(path), path, onProgress);
 }
 
 export async function createWasmUrl(path, onProgress) {
   if (!supportsGzipDecompression()) {
     throw new Error("当前浏览器不支持 DecompressionStream，无法加载压缩后的 WASM 文件。");
   }
-  const compressed = await fetch(`${path}.gz`);
+  const compressed = await cachedFetch(`${path}.gz`);
   if (!compressed.ok) throw new Error(`WASM 资源加载失败 (${compressed.status}): ${path}.gz`);
   const bytes = await decompressGzip(compressed, onProgress);
   return URL.createObjectURL(new Blob([bytes], { type: "application/wasm" }));
@@ -73,7 +81,7 @@ export async function createWasmUrl(path, onProgress) {
 // "Failed to fetch dynamically imported module"。这里先取回源码文本，再用 Blob
 // 重新声明 MIME 生成模块 URL，从而不受托管方 MIME 配置影响。
 export async function createModuleUrl(path) {
-  const response = await fetch(path);
+  const response = await cachedFetch(path);
   if (!response.ok) throw new Error(`推理运行时加载失败 (${response.status}): ${path}`);
   const source = await response.text();
   return URL.createObjectURL(new Blob([source], { type: "text/javascript" }));

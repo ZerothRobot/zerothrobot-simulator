@@ -1,7 +1,8 @@
 // Copyright (c) 2026-2027 zh
 /**
  * 内容：
- *    校验索引化网格包（meshes.bin）与原始 STL 逐位一致，并校验物理 MJCF 的视觉网格剥离。
+ *    校验索引化网格包（meshes.bin，OMSH v2）与原始 STL 的几何一致性：索引逐位无损、
+ *    顶点 int16 量化误差在一个量化步长内，并校验物理 MJCF 的视觉网格剥离。
  *    网格包由 npm run assets:compress（scripts/pack-meshes.mjs）生成。
  */
 
@@ -28,7 +29,7 @@ function meshDeclarations(xml) {
   }));
 }
 
-function loadPack(key) {
+async function loadPack(key) {
   const path = new URL("meshes.bin", robotDirectory(key));
   assert.ok(
     existsSync(path),
@@ -37,32 +38,43 @@ function loadPack(key) {
   return parseMeshPack(new Uint8Array(readFileSync(path)));
 }
 
+/** 顶点表逐轴最大跨度，用于推导 int16 量化步长（误差上界 = span/65535）。 */
+function maxSpan(positions) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < positions.length / 3; i += 1) {
+    for (let axis = 0; axis < 3; axis += 1) {
+      const value = positions[i * 3 + axis];
+      if (value < min[axis]) min[axis] = value;
+      if (value > max[axis]) max[axis] = value;
+    }
+  }
+  return Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+}
+
 for (const { key, mjcf } of ROBOTS) {
-  test(`${key}：网格包覆盖 MJCF 声明的全部网格`, () => {
+  test(`${key}：网格包覆盖 MJCF 声明的全部网格`, async () => {
     const xml = readFileSync(new URL(mjcf, robotDirectory(key)), "utf8");
     const declared = meshDeclarations(xml);
-    const pack = loadPack(key);
+    const pack = await loadPack(key);
     assert.equal(pack.size, declared.length, "网格数量应与 MJCF 声明一致");
     for (const { name } of declared) assert.ok(pack.has(name), `网格包缺少 ${name}`);
   });
 
-  test(`${key}：网格包与原始 STL 逐三角形逐位一致`, () => {
+  test(`${key}：网格包索引逐位无损、顶点量化误差在步长内`, async () => {
     const xml = readFileSync(new URL(mjcf, robotDirectory(key)), "utf8");
-    const pack = loadPack(key);
+    const pack = await loadPack(key);
     let triangles = 0;
     for (const { name, file } of meshDeclarations(xml)) {
       const stl = readStl(new Uint8Array(readFileSync(new URL(file, robotDirectory(key)))));
       const mesh = pack.get(name);
       assert.equal(mesh.triangles, stl.count, `${name} 三角形数不符`);
-      // 顶点坐标必须与原始 float32 完全相同：索引只是换了一种存放方式。
+      const bound = maxSpan(stl.positions) / 65535 + 1e-9;
+      // 索引只是换了一种存放方式，必须逐位无损；顶点经 int16 量化，误差限于一个量化步长。
       for (let corner = 0; corner < stl.count * 3; corner += 1) {
         const index = mesh.indices[corner];
         for (let axis = 0; axis < 3; axis += 1) {
-          assert.equal(
-            mesh.positions[index * 3 + axis],
-            stl.positions[corner * 3 + axis],
-            `${name} 第 ${corner} 个角点的第 ${axis} 个分量与 STL 不一致`,
-          );
+          const error = Math.abs(mesh.positions[index * 3 + axis] - stl.positions[corner * 3 + axis]);
+          assert.ok(error <= bound, `${name} 第 ${corner} 个角点第 ${axis} 分量误差 ${error} 超出量化步长 ${bound}`);
         }
       }
       assert.equal(mesh.positions.length % 3, 0, "顶点表应为 3 的倍数");
@@ -76,12 +88,12 @@ for (const { key, mjcf } of ROBOTS) {
   });
 }
 
-test("网格包既可从 Uint8Array 也可从 ArrayBuffer 解析", () => {
+test("网格包既可从 Uint8Array 也可从 ArrayBuffer 解析", async () => {
   // fetchBinary 返回 ArrayBuffer，而测试里常用 Uint8Array；两种入参都必须支持。
   const buffer = readFileSync(new URL("meshes.bin", robotDirectory("origo")));
   const exact = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
-  const fromBuffer = parseMeshPack(exact);
-  const fromBytes = parseMeshPack(new Uint8Array(exact));
+  const fromBuffer = await parseMeshPack(exact);
+  const fromBytes = await parseMeshPack(new Uint8Array(exact));
   assert.equal(fromBuffer.size, fromBytes.size);
   assert.deepEqual([...fromBuffer.keys()], [...fromBytes.keys()]);
   const [name, mesh] = [...fromBuffer.entries()][0];

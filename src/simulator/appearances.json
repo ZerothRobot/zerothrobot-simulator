@@ -1,0 +1,424 @@
+{
+  "default": "warm-sand-3tone",
+  "skins": [
+    {
+      "id": "warm-sand-3tone",
+      "title": "暖砂",
+      "groups": {
+        "body": {
+          "color": "#d8bd8d"
+        },
+        "torso": {
+          "color": "#e2cba6"
+        },
+        "pelvis": {
+          "color": "#b99a6c"
+        },
+        "head": {
+          "color": "#e8d6b2"
+        },
+        "thigh": {
+          "color": "#c9a46f"
+        },
+        "knee": {
+          "color": "#8f7a54"
+        },
+        "ankle": {
+          "color": "#6b5a3c"
+        },
+        "foot": {
+          "color": "#4b3a26"
+        },
+        "upperArm": {
+          "color": "#cdb083"
+        },
+        "forearm": {
+          "color": "#b89a68"
+        },
+        "details": {
+          "color": "#1499ac"
+        }
+      },
+      "parts": {
+        "torso_link": {
+          "color": "#e2cba6",
+          "blocks": [
+            {
+              "axis": "z",
+              "from": 0.0,
+              "to": 0.18,
+              "color": "#8f7a54"
+            }
+          ]
+        }
+      },
+      "accents": {}
+    },
+    {
+      "id": "lanbai",
+      "title": "蓝白",
+      "groups": {
+        "body": {
+          "color": "#f2f6fa"
+        },
+        "torso": {
+          "color": "#f8fbfd"
+        },
+        "pelvis": {
+          "color": "#1b3c8f"
+        },
+        "head": {
+          "color": "#ffffff"
+        },
+        "thigh": {
+          "color": "#e8eef4"
+        },
+        "knee": {
+          "color": "#1b3c8f"
+        },
+        "ankle": {
+          "color": "#c62828"
+        },
+        "foot": {
+          "color": "#a51f1f"
+        },
+        "upperArm": {
+          "color": "#1b3c8f"
+        },
+        "forearm": {
+          "color": "#e8eef4"
+        },
+        "details": {
+          "color": "#f2c230"
+        }
+      },
+      "parts": {
+        "left_thigh_pitch_link": {
+          "regions": [
+            {
+              "type": "box",
+              "center": [
+                0,
+                0,
+                0.28
+              ],
+              "size": [
+                0.95,
+                0.95,
+                0.34
+              ],
+              "color": "#1b3c8f"
+            }
+          ]
+        },
+        "right_thigh_pitch_link": {
+          "regions": [
+            {
+              "type": "box",
+              "center": [
+                0,
+                0,
+                0.28
+              ],
+              "size": [
+                0.95,
+                0.95,
+                0.34
+              ],
+              "color": "#1b3c8f"
+            }
+          ]
+        },
+        "torso_link": {
+          "color": "#f8fbfd",
+          "blocks": [
+            {
+              "axis": "z",
+              "from": 0.52,
+              "to": 0.86,
+              "color": "#1b3c8f"
+            },
+            {
+              "axis": "z",
+              "from": 0.86,
+              "to": 1.0,
+              "color": "#c62828"
+            }
+          ],
+          "decals": [
+            {
+              "shape": "square",
+              "axis": "x",
+              "u": 0,
+              "v": 0.1,
+              "size": 0.22,
+              "aspect": 1.8,
+              "thickness": 0.005,
+              "color": "#f2c230"
+            },
+            {
+              "shape": "bar",
+              "axis": "x",
+              "u": 0,
+              "v": -0.26,
+              "size": 0.34,
+              "aspect": 6,
+              "thickness": 0.004,
+              "color": "#f2c230"
+            }
+          ]
+        }
+      },
+      "accents": {}
+    },
+    {
+      "id": "chijin",
+      "title": "赤金",
+      "groups": {
+        "body": {
+          "color": "#b31b22"
+        },
+        "torso": {
+          "color": "#b31b22"
+        },
+        "pelvis": {
+          "color": "#8a1218"
+        },
+        "head": {
+          "color": "#d4a017"
+        },
+        "thigh": {
+          "color": "#b31b22"
+        },
+        "knee": {
+          "color": "#d4a017"
+        },
+        "ankle": {
+          "color": "#2a1a1a"
+        },
+        "foot": {
+          "color": "#1c1212"
+        },
+        "upperArm": {
+          "color": "#d4a017"
+        },
+        "forearm": {
+          "color": "#c9961a"
+        },
+        "details": {
+          "color": "#9fe8ff"
+        }
+      },
+      "parts": {
+        "torso_link": {
+          "color": "#b31b22",
+          "blocks": [
+            {
+              "axis": "z",
+              "from": 0.44,
+              "to": 0.56,
+              "color": "#d4a017"
+            }
+          ],
+          "regions": [
+            {
+              "type": "box",
+              "center": [
+                0,
+                0,
+                -0.34
+              ],
+              "size": [
+                0.92,
+                0.92,
+                0.26
+              ],
+              "color": "#7a1014"
+            }
+          ],
+          "decals": [
+            {
+              "shape": "ring",
+              "axis": "x",
+              "u": 0,
+              "v": 0.16,
+              "size": 0.3,
+              "inner": 0.55,
+              "thickness": 0.005,
+              "color": "#d4a017"
+            },
+            {
+              "shape": "circle",
+              "axis": "x",
+              "u": 0,
+              "v": 0.16,
+              "size": 0.16,
+              "thickness": 0.006,
+              "color": "#9fe8ff"
+            }
+          ]
+        }
+      },
+      "accents": {}
+    },
+    {
+      "id": "porcelain",
+      "title": "瓷白",
+      "groups": {
+        "body": {
+          "color": "#ffffff"
+        },
+        "torso": {
+          "color": "#fbfdfe"
+        },
+        "pelvis": {
+          "color": "#e6ecf1"
+        },
+        "head": {
+          "color": "#ffffff"
+        },
+        "thigh": {
+          "color": "#f2f6f9"
+        },
+        "knee": {
+          "color": "#1499ac"
+        },
+        "ankle": {
+          "color": "#55606a"
+        },
+        "foot": {
+          "color": "#3f4952"
+        },
+        "upperArm": {
+          "color": "#fbfdfe"
+        },
+        "forearm": {
+          "color": "#e9eff4"
+        },
+        "details": {
+          "color": "#1499ac"
+        }
+      },
+      "parts": {
+        "torso_link": {
+          "color": "#fbfdfe",
+          "blocks": [
+            {
+              "axis": "z",
+              "from": 0.62,
+              "to": 0.76,
+              "color": "#1499ac"
+            }
+          ]
+        }
+      },
+      "accents": {}
+    },
+    {
+      "id": "obsidian",
+      "title": "曜黑",
+      "groups": {
+        "body": {
+          "color": "#2c3238"
+        },
+        "torso": {
+          "color": "#333a41"
+        },
+        "pelvis": {
+          "color": "#20262b"
+        },
+        "head": {
+          "color": "#3c444c"
+        },
+        "thigh": {
+          "color": "#2a3036"
+        },
+        "knee": {
+          "color": "#4a525a"
+        },
+        "ankle": {
+          "color": "#181d21"
+        },
+        "foot": {
+          "color": "#0b0e12"
+        },
+        "upperArm": {
+          "color": "#353c44"
+        },
+        "forearm": {
+          "color": "#262c32"
+        },
+        "details": {
+          "color": "#f2c230"
+        }
+      },
+      "parts": {
+        "torso_link": {
+          "color": "#333a41",
+          "blocks": [
+            {
+              "axis": "z",
+              "from": 0.55,
+              "to": 0.68,
+              "color": "#f2c230"
+            }
+          ]
+        }
+      },
+      "accents": {}
+    },
+    {
+      "id": "ocean",
+      "title": "海蓝",
+      "groups": {
+        "body": {
+          "color": "#1d6a8f"
+        },
+        "torso": {
+          "color": "#22779f"
+        },
+        "pelvis": {
+          "color": "#123f54"
+        },
+        "head": {
+          "color": "#2a86ad"
+        },
+        "thigh": {
+          "color": "#1a5d7d"
+        },
+        "knee": {
+          "color": "#0d2f40"
+        },
+        "ankle": {
+          "color": "#6ad5e1"
+        },
+        "foot": {
+          "color": "#4fb9c6"
+        },
+        "upperArm": {
+          "color": "#2a86ad"
+        },
+        "forearm": {
+          "color": "#17566f"
+        },
+        "details": {
+          "color": "#6ad5e1"
+        }
+      },
+      "parts": {
+        "torso_link": {
+          "color": "#22779f",
+          "blocks": [
+            {
+              "axis": "z",
+              "from": 0.58,
+              "to": 0.8,
+              "color": "#6ad5e1"
+            }
+          ]
+        }
+      },
+      "accents": {}
+    }
+  ]
+}

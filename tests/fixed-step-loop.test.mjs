@@ -71,6 +71,18 @@ test("不同唤醒间隔与无渲染条件下每秒均执行 50 个策略步", a
   }
 });
 
+test("分钟级停摆后重对时钟，不追补积压步数", async () => {
+  let steps = 0;
+  const f = fixture(() => { steps += 1; });
+  f.loop.start();
+  await f.advanceTo(20);
+  assert.equal(steps, 1);
+  await f.advanceTo(60000);
+  assert.equal(steps, 2);
+  assert.equal([...f.timers.values()][0].at, 60020);
+  await f.loop.stop();
+});
+
 test("推理耗时不累加到后续截止时间", async () => {
   const f = fixture(() => { f.setTime(27); });
   f.loop.start();

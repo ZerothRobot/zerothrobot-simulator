@@ -8,11 +8,28 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      # 机器人网格与策略走 Git LFS；checkout 默认不拉取，缺失时打包脚本会读到指针文件。
+      # 缓存 .git/lfs，避免每次 CI 都重新下载整个 LFS 库（私有仓带宽有配额）。
+      - name: Restore Git LFS cache
+        uses: actions/cache@v4
+        with:
+          path: .git/lfs
+          key: lfs-${{ runner.os }}-${{ hashFiles('public/**/*.STL', 'public/**/*.onnx', 'public/**/*.gz') }}
+          restore-keys: |
+            lfs-${{ runner.os }}-
+      - name: Fetch LFS assets
+        run: git lfs pull
       - uses: actions/setup-node@v4
         with:
           node-version: 22

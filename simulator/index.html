@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="color-scheme" content="light" />
-    <meta name="description" content="Simulator 浏览器内 MuJoCo 仿真器，支持虚拟摇杆、策略监测与地形编辑。" />
+    <meta name="description" content="Simulator 浏览器内 MuJoCo 仿真器，支持虚拟摇杆、策略监测、场景预设与机器人配色。" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Simulator" />
     <meta property="og:url" content="../simulator/" />
@@ -16,7 +16,7 @@
     <meta property="og:description" content="在浏览器中加载 MuJoCo WASM 与 ONNX 策略，运行机器人仿真并编辑地形。" />
     <meta property="og:image" content="../brand/zeroth-logo.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="../brand/zeroth-logo.png" type="image/png" />
     <link rel="apple-touch-icon" href="../brand/apple-touch-icon.png" />
     <link rel="stylesheet" href="../src/simulator/style.css" />
     <title>Simulator</title>
@@ -61,8 +61,6 @@
         </section>
       </div>
 
-      <div id="motionHud" class="motion-hud" hidden><span>参考虚影</span><strong id="motionName"></strong><output id="motionClock">0.00 s</output><span>实体跟踪</span></div>
-
       <header class="top-bar">
         <a class="brand" href="../" aria-label="元点智能 Simulator">
           <img class="brand-logo" src="../brand/zeroth-logo.png" alt="Zeroth 元点智能" />
@@ -75,15 +73,12 @@
         </div>
         <div class="top-main-actions">
           <button id="start" class="primary" disabled>开始</button>
+          <button id="reset" class="reset-action" disabled title="重置场景"><span aria-hidden="true">⟲</span><span class="reset-label">重置</span></button>
           <details id="topTools" class="top-tools" data-guide-target="tools">
             <summary aria-label="打开仿真工具菜单"><span class="tools-glyph" aria-hidden="true">☷</span><span>工具</span><span class="tools-chevron" aria-hidden="true">⌄</span></summary>
-            <div class="tools-menu" aria-label="仿真工具">
-              <button id="reset" disabled>重置场景</button>
+            <div id="toolsMenu" class="tools-menu" aria-label="仿真工具">
               <button id="recordMotion" disabled>录制动作</button>
               <button id="exportMotion" disabled>导出动画</button>
-              <button id="cmdToggle" disabled aria-controls="cmdPanel" aria-expanded="false">运动指令</button>
-              <button id="monitorToggle" disabled aria-controls="monitorPanel" aria-expanded="false">策略监测</button>
-              <button id="terrainToggle" disabled aria-controls="terrainPanel" aria-expanded="false">地形编辑</button>
               <button id="fullscreen">全屏显示</button>
               <button id="exitFullscreen" hidden>退出全屏</button>
               <button id="onboardingReplay">查看操作引导</button>
@@ -95,10 +90,89 @@
           </a>
         </div>
         <div class="top-status">
+          <label class="quality-control">画质
+            <select id="qualitySelect" aria-label="画质档位">
+              <option value="auto">自动</option>
+              <option value="full">完整</option>
+              <option value="balanced">均衡</option>
+              <option value="light">轻量</option>
+            </select>
+          </label>
           <output id="clock" class="clock">0.00 s</output>
           <span id="engineState" class="pill" role="status">正在加载…</span>
         </div>
       </header>
+
+      <div class="hud hud-tl">
+        <button id="hudManual" class="hud-pill">操作说明</button>
+        <div id="motionHud" class="motion-hud" hidden><span>参考虚影</span><strong id="motionName"></strong><output id="motionClock">0.00 s</output><span>实体跟踪</span></div>
+      </div>
+      <div class="hud hud-tr" role="group" aria-label="视角与捕获">
+        <button id="hudResetView" class="hud-icon" title="重置视角与取景" aria-label="重置视角与取景">⟲</button>
+        <button id="hudScreenshot" class="hud-icon" title="保存截图" aria-label="保存截图">⧉</button>
+        <button id="hudFullscreen" class="hud-icon" title="全屏显示" aria-label="全屏显示">⛶</button>
+        <button id="hudHide" class="hud-icon" title="隐藏全部界面（C 键）" aria-label="隐藏全部界面">◱</button>
+      </div>
+      <div class="hud hud-bl"><span class="hud-pill"><span>输入</span><output id="inputMode">自动</output></span></div>
+      <div class="hud hud-br"><label class="hud-pill">视角<select id="cameraPreset" aria-label="相机预设">
+        <option value="orbit">轨道</option>
+        <option value="spin">环绕</option>
+        <option value="follow">跟随</option>
+        <option value="fpv">第一人称</option>
+      </select></label></div>
+
+      <section id="dock" class="dock" aria-label="仿真库">
+        <section class="lib" id="libAppearance" data-lib="appearance">
+          <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>外观</b><button class="lib-tool" id="appearanceImport" title="导入外观 JSON">导入</button><button class="lib-fold" aria-expanded="true" aria-controls="appearanceCards">−</button></header>
+          <div class="cards" id="appearanceCards" role="group" aria-label="机器人配色"></div>
+          <input id="appearanceFile" type="file" accept="application/json,.json" hidden />
+        </section>
+        <section class="lib" id="libScene" data-lib="scene">
+          <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>场景</b><button class="lib-fold" aria-expanded="true" aria-controls="sceneCards">−</button></header>
+          <div class="cards" id="sceneCards" role="group" aria-label="场景预设">
+            <button class="cardlet" data-scene-preset="flat"><svg viewBox="0 0 60 34" aria-hidden="true"><path d="M0 26h60M10 26v-4M20 26v-4M30 26v-4M40 26v-4M50 26v-4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg><span class="nm">平地训练场</span></button>
+            <button class="cardlet" data-scene-preset="slope"><svg viewBox="0 0 60 34" aria-hidden="true"><path d="M4 28L56 8v20z" fill="currentColor"/></svg><span class="nm">坡道挑战</span></button>
+            <button class="cardlet" data-scene-preset="stairs"><svg viewBox="0 0 60 34" aria-hidden="true"><path d="M4 28h12v-6h12v-6h12v-6h12v18z" fill="currentColor"/></svg><span class="nm">阶梯阵</span></button>
+            <button class="cardlet" data-scene-preset="stones"><svg viewBox="0 0 60 34" aria-hidden="true"><g fill="currentColor"><circle cx="14" cy="20" r="4"/><circle cx="30" cy="14" r="4"/><circle cx="46" cy="20" r="4"/><circle cx="22" cy="26" r="4"/><circle cx="38" cy="26" r="4"/></g></svg><span class="nm">梅花桩</span></button>
+            <button class="cardlet" data-scene-preset="obstacle_mix"><svg viewBox="0 0 60 34" aria-hidden="true"><g fill="currentColor"><rect x="8" y="18" width="9" height="8"/><rect x="24" y="12" width="8" height="14"/><rect x="40" y="20" width="10" height="6"/></g></svg><span class="nm">综合障碍</span></button>
+            <button class="cardlet" data-scene-preset="football"><svg viewBox="0 0 60 34" aria-hidden="true"><rect x="4" y="6" width="52" height="22" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M30 6v22" stroke="currentColor" stroke-width="1.5"/><circle cx="30" cy="17" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="40" cy="17" r="3" fill="currentColor"/></svg><span class="nm">足球场</span></button>
+          </div>
+        </section>
+        <section class="lib" id="libControl" data-lib="control">
+          <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>控制</b><button class="lib-fold" aria-expanded="true" aria-controls="libControlBody">−</button></header>
+          <div class="lib-summary" id="libControlSummary"></div>
+          <div class="lib-body" id="libControlBody">
+            <div id="wbCmdSlot"></div><div class="body-vel" id="bodyVel" aria-label="机体系线速度">
+              <div><span>vx 线速度</span><output id="bodyVx">0.00</output></div>
+              <div><span>vy 线速度</span><output id="bodyVy">0.00</output></div>
+              <div><span>vz 线速度</span><output id="bodyVz">0.00</output></div>
+            </div>
+          </div>
+        </section>
+        <section class="lib" id="libTelemetry" data-lib="telemetry">
+          <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>遥测</b><button id="devCopyState" class="dev-copy" title="复制状态 JSON" aria-label="复制状态 JSON">复制</button><button class="lib-fold" aria-expanded="true" aria-controls="libTelemetryBody">−</button></header>
+          <div class="lib-summary" id="libTelemetrySummary"></div>
+          <div class="lib-body" id="libTelemetryBody">
+            <div id="wbTelemetrySlot"></div>
+            <div class="dev-state">
+              <div class="dev-row"><span>推理</span><output id="devInferMs">-- ms</output><span>控制</span><output id="devHz">-- Hz</output></div>
+              <div class="twist-legend" id="twistLegend" aria-label="机体角速度与线速度"></div>
+            </div>
+          </div>
+        </section>
+      </section>
+      <div id="setupDrawer" class="setup-drawer" hidden></div>
+      <nav id="setupTabs" class="setup-tabs" aria-label="仿真库切换" hidden>
+        <button data-lib="appearance" aria-expanded="false" aria-controls="setupDrawer">外观<span class="pm">+</span></button>
+        <button data-lib="scene" aria-expanded="false" aria-controls="setupDrawer">场景<span class="pm">+</span></button>
+        <button data-lib="control" aria-expanded="false" aria-controls="setupDrawer">控制<span class="pm">+</span></button>
+        <button data-lib="telemetry" aria-expanded="false" aria-controls="setupDrawer">遥测<span class="pm">+</span></button>
+      </nav>
+      <div id="osd" class="osd" aria-hidden="true">
+        <span id="osdFps">-- FPS</span><span id="osdHz">-- HZ</span><span id="osdDist">0.0 M</span><span id="osdTier">…</span>
+      </div>
+
+      <button id="hudRestore" class="hud-restore" hidden>显示界面（C）</button>
 
       <section id="onboarding" class="onboarding" role="dialog" aria-modal="false" aria-labelledby="guideTitle" aria-describedby="guideDescription" hidden>
         <div class="guide-heading">
@@ -113,6 +187,8 @@
           <div><button id="guidePrevious" class="guide-previous">上一步</button><button id="guideNext" class="guide-next">下一步 <span aria-hidden="true">→</span></button></div>
         </div>
       </section>
+      <div id="guideScrim" class="guide-scrim" hidden></div>
+      <button id="guideReplay" class="guide-replay" hidden title="操作说明" aria-label="打开操作说明">?</button>
       <div class="virtual-joystick joystick-left" id="leftJoystick" data-guide-target="controller" role="group" aria-label="左虚拟摇杆，控制前后左右">
         <div class="joystick-label"><strong>移动</strong><span>MOVE / XY</span></div>
         <div class="joystick-base"><i class="joystick-cross horizontal"></i><i class="joystick-cross vertical"></i><div class="joystick-knob"></div></div>
@@ -125,77 +201,28 @@
       </div>
 
       <aside id="cmdPanel" class="cmd-panel" aria-label="CMD 控制器" hidden>
-        <div class="panel-heading" title="按住标题拖动面板">
+        <div class="panel-heading">
           <div><p class="panel-kicker">SIMULATOR / CMD</p><strong>运动指令</strong></div>
           <button id="cmdClose" class="icon-button" aria-label="关闭 CMD 控制器">×</button>
         </div>
         <p class="panel-copy">Q/E 转向、W/S 前后、A/D 横移；此处设置按键和摇杆对应的速度赋值。</p>
         <div class="controller-status"><span>输入模式</span><output id="controlSource">待命</output></div>
         <div class="command-settings">
-          <label><span>vx 速度</span><input id="commandSpeedVx" type="range" min="0" max="1.5" step="0.01" value="0.8" /><output id="commandSpeedVxValue">0.80 m/s</output></label>
-          <label><span>vy 速度</span><input id="commandSpeedVy" type="range" min="0" max="0.6" step="0.01" value="0.3" /><output id="commandSpeedVyValue">0.30 m/s</output></label>
-          <label><span>ω 速度</span><input id="commandSpeedYaw" type="range" min="0" max="1.5" step="0.01" value="0.8" /><output id="commandSpeedYawValue">0.80 rad/s</output></label>
+          <label><span>vx 限幅</span><input id="commandSpeedVx" type="range" min="0" max="1.5" step="0.01" value="0.8" /><output id="commandSpeedVxValue">0.80 m/s</output></label>
+          <label><span>vy 限幅</span><input id="commandSpeedVy" type="range" min="0" max="0.6" step="0.01" value="0.3" /><output id="commandSpeedVyValue">0.30 m/s</output></label>
+          <label><span>ω 限幅</span><input id="commandSpeedYaw" type="range" min="0" max="1.5" step="0.01" value="0.8" /><output id="commandSpeedYawValue">0.80 rad/s</output></label>
         </div>
-        <p class="speed-note">速度上限已放宽；超出策略训练区间的指令可能使步态退化。</p>
-        <div class="command-live" aria-label="当前运动指令">
-          <strong>当前指令</strong>
-          <div><span>vx</span><output id="commandVxValue">0.00 m/s</output></div>
-          <div><span>vy</span><output id="commandVyValue">0.00 m/s</output></div>
-          <div><span>ω</span><output id="commandYawValue">0.00 rad/s</output></div>
-        </div>
-        <button id="commandStop" class="stop-command">归中 / 急停指令</button>
-      </aside>
+        <p class="speed-note">速度上限已放宽；超出策略训练区间的指令可能使步态退化。</p></aside>
 
       <aside id="monitorPanel" class="monitor-panel" aria-label="策略监测" hidden>
-        <div class="panel-heading" title="按住标题拖动面板">
+        <div class="panel-heading">
           <div><p class="panel-kicker">SIMULATOR / TELEMETRY</p><strong>策略监测</strong></div>
           <button id="monitorClose" class="icon-button" aria-label="关闭策略监测">×</button>
         </div>
-        <div class="telemetry-summary"><span>机身 <output id="bodyPosition">x 0.00 · y 0.00 · z 0.00</output></span><span>接触 <output id="contactCount">0</output> · 地形 <output id="terrainContactCount">0</output></span></div>
-        <canvas id="actionChart" width="320" height="132" role="img" aria-label="策略动作输出曲线"></canvas>
-        <div id="actionValues" class="action-values" aria-label="当前关节动作输出"></div>
-      </aside>
-
-      <aside id="terrainPanel" class="terrain-panel" aria-label="地形编辑器" hidden>
-        <div class="panel-heading" title="按住标题拖动面板">
-          <div><p class="panel-kicker">SIMULATOR / TERRAIN</p><strong>地形编辑器</strong></div>
-          <button id="terrainClose" class="icon-button" aria-label="关闭地形编辑器">×</button>
-        </div>
-        <p class="panel-copy">浏览器内编辑；应用时同步更新物理碰撞。可导入 ArenaX 场景 JSON 或基础 box XML。</p>
-        <div class="terrain-form">
-          <label>地表<select id="terrainKind"><option value="flat">平地</option><option value="slope">坡道</option><option value="stairs">阶梯</option><option value="obstacle_mix">随机障碍</option></select></label>
-          <label>随机种子<input id="terrainSeed" type="number" min="0" max="99999" value="7" /></label>
-        </div>
-        <div class="terrain-tools" aria-label="障碍工具">
-          <button data-terrain-tool="platform" class="active">高台</button><button data-terrain-tool="stairs">台阶</button><button data-terrain-tool="ramp">斜坡</button><button data-terrain-tool="stones">梅花桩</button><button data-terrain-tool="wall">矮墙</button>
-        </div>
-        <canvas id="terrainMap" width="520" height="260" role="img" aria-label="地形俯视编辑画布；拖动已有障碍可调整位置"></canvas>
-        <p id="terrainHint" class="terrain-hint">点击俯视图空白处放置障碍；直接拖动已有标记调整位置。最后点击“应用到场景”。</p>
-        <div id="terrainElements" class="terrain-elements"></div>
-        <div id="terrainElementEditor" class="terrain-element-editor" hidden>
-          <strong id="elementEditorTitle">选中障碍</strong>
-          <label>位置 X · m<input id="elementX" type="number" min="-10" max="10" step="0.1" /></label>
-          <label>位置 Y · m<input id="elementY" type="number" min="-8" max="8" step="0.1" /></label>
-          <label>朝向 · °<input id="elementYaw" type="number" min="-180" max="180" step="5" /></label>
-          <label data-element-for="platform wall ramp stones">长度 · m<input id="elementLength" type="number" min="0.05" max="10" step="0.01" /></label>
-          <label data-element-for="platform wall ramp stones">宽度 · m<input id="elementWidth" type="number" min="0.05" max="10" step="0.01" /></label>
-          <label data-element-for="platform wall ramp stones">高度 · m<input id="elementHeight" type="number" min="0.04" max="10" step="0.01" /></label>
-          <label data-element-for="stairs">每阶深度 · m<input id="stepDepth" type="number" min="0.05" max="2" step="0.01" /></label>
-          <label data-element-for="stairs">每阶宽度 · m<input id="stepWidth" type="number" min="0.05" max="10" step="0.01" /></label>
-          <label data-element-for="stairs">每阶高度 · m<input id="stepHeight" type="number" min="0.02" max="1" step="0.01" /></label>
-          <label data-element-for="stairs">台阶数量<input id="stepCount" type="number" min="1" max="20" step="1" /></label>
-          <label data-element-for="ramp">斜率 · %<input id="elementSlope" type="number" min="1" max="100" step="0.01" /></label>
-          <label data-element-for="stones">横向数量<input id="stoneColumns" type="number" min="1" max="8" step="1" /></label>
-          <label data-element-for="stones">纵向数量<input id="stoneRows" type="number" min="1" max="8" step="1" /></label>
-          <label data-element-for="stones">横向间距 · m<input id="stoneGapX" type="number" min="0" max="5" step="0.01" /></label>
-          <label data-element-for="stones">纵向间距 · m<input id="stoneGapY" type="number" min="0" max="5" step="0.01" /></label>
-          <label data-element-for="stones">排布<select id="stoneLayout"><option value="aligned">并列</option><option value="staggered">交错</option><option value="diagonal">斜列</option></select></label>
-        </div>
-        <div class="terrain-actions">
-          <button id="terrainClear">清空</button><button id="terrainExport">导出 JSON</button>
-          <label class="file-button">导入<input id="terrainImport" type="file" accept=".json,.xml,application/json,text/xml" /></label>
-          <button id="terrainApply" class="primary">应用到场景</button>
-        </div>
+        <div class="telemetry-summary"><span>里程计 <output id="bodyPosition">x 0.00 · y 0.00 · z 0.00</output></span></div>
+        <canvas id="actionChart" width="320" height="132" role="img" aria-label="机体运动曲线：三轴角速度与三轴线速度，横轴为最近 90 帧"></canvas>
+        <p class="chart-caption">机体角速度 ω(rad/s) 与姿态角(°) · 各自动量程 · 实线=ω 虚线=角度</p>
+        <div id="actionValues" class="action-values" aria-label="当前机体角速度与线速度"></div>
       </aside>
 
       <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

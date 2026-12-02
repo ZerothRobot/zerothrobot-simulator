@@ -8,18 +8,17 @@
 import { walkingCommand } from "./walk-target.js";
 import { supportsPointNavigation } from "./policy-selection.js";
 
-export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getContext, setNotice, startSimulation, updatePointer, raycaster, view, robot, walkTargetMarker }) {
+export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getContext, setNotice, startSimulation, updatePointer, raycaster, view, robot, walkTargetMarker, terrainVisual }) {
   const controllerState = { commandSpeed: [1, 1, 1], keyboardKeys: new Set(), joystick: { left: { x: 0, y: 0 }, right: { x: 0, y: 0 } } };
   let gamepadConnected = false, walkTarget = null;
   const simulation = new Proxy({}, { get: (_, key) => getContext().simulation[key], set: (_, key, value) => { getContext().simulation[key] = value; return true; } });
   const activePolicy = new Proxy({}, { get: (_, key) => getContext().activePolicy?.[key] });
   const data = new Proxy({}, { get: (_, key) => getContext().data?.[key] });
+  // 目标点始终取地面平面（z=0）的交点，视线越过障碍物时也能落到地面。
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 
   function updateControls() {
     const [vx, vy, yaw] = simulation.command;
-    $("commandVxValue").textContent = `${vx.toFixed(2)} m/s`;
-    $("commandVyValue").textContent = `${vy.toFixed(2)} m/s`;
-    $("commandYawValue").textContent = `${yaw.toFixed(2)} rad/s`;
     ["commandSpeedVxValue", "commandSpeedVyValue", "commandSpeedYawValue"].forEach((id, index) => {
       const unit = index === 2 ? "rad/s" : "m/s";
       $(id).textContent = `${controllerState.commandSpeed[index].toFixed(2)} ${unit}`;
@@ -110,7 +109,7 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
   }
 
   function canUsePointNavigation() {
-    return Boolean(getContext().data && supportsPointNavigation(getContext().activePolicy, terrainState));
+    return Boolean(getContext().data && supportsPointNavigation(getContext().activePolicy));
   }
 
   function clearWalkTarget() {
@@ -122,18 +121,21 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
     if (event.button !== 0 || !getContext().data) return;
     updatePointer(event);
     if (raycaster.intersectObject(robot, true).length) return;
-    const hit = raycaster.intersectObject(view.floor, false)[0];
-    if (!hit) return;
+    // 先打地形与障碍表面：点在障碍物/台阶/坡道顶上时，指示落在该表面上；
+    // 都没打中（点在场地外或天空）时退回地面平面。
+    const surface = raycaster.intersectObjects(terrainVisual.children, true)[0];
+    const point = surface ? surface.point.clone() : raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
+    if (!point) return;
     event.preventDefault();
     event.stopPropagation();
     if (!canUsePointNavigation()) {
-      setNotice("双击导航仅支持速度指令策略的平地模式，且场景中不能有自定义障碍。", true);
+      setNotice("点击导航需要速度指令策略；当前策略是动作跟踪，请先在顶部切换策略。", true);
       return;
     }
-    const targetX = THREE.MathUtils.clamp(hit.point.x, -TERRAIN_AREA.x + .5, TERRAIN_AREA.x - .5);
-    const targetY = THREE.MathUtils.clamp(hit.point.y, -TERRAIN_AREA.x + .5, TERRAIN_AREA.x - .5);
+    const targetX = THREE.MathUtils.clamp(point.x, -TERRAIN_AREA.x + .5, TERRAIN_AREA.x - .5);
+    const targetY = THREE.MathUtils.clamp(point.y, -TERRAIN_AREA.x + .5, TERRAIN_AREA.x - .5);
     walkTarget = { x: targetX, y: targetY };
-    walkTargetMarker.position.set(targetX, targetY, 0);
+    walkTargetMarker.position.set(targetX, targetY, Math.max(0, point.z) + .012);
     walkTargetMarker.scale.setScalar(1);
     walkTargetMarker.visible = true;
     if (!simulation.running) {
@@ -222,6 +224,8 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
         x = x / length * radius;
         y = y / length * radius;
       }
+      // 中心死区：拇指落点抖动不会变成微小移动指令。
+      if (Math.hypot(x, y) < radius * .12) { x = 0; y = 0; }
       const state = controllerState.joystick[stickKey];
       state.x = x / radius;
       state.y = y / radius;
@@ -239,7 +243,8 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
       recomputeCommand();
     };
 
-    mount.addEventListener("pointerdown", (event) => {
+    // 只有圆盘本体响应按下；标签/数值条区域不再误触发摇杆。
+    base.addEventListener("pointerdown", (event) => {
       if (pointerId !== null) return;
       pointerId = event.pointerId;
       mount.setPointerCapture(pointerId);
@@ -267,6 +272,7 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
     const supportedKeys = new Set(["q", "w", "e", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"]);
     const isTyping = (target) => target?.isContentEditable || target?.tagName === "TEXTAREA" || target?.tagName === "SELECT" || (target?.tagName === "INPUT" && !["button", "checkbox", "radio"].includes(target.type));
     window.addEventListener("keydown", (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       const key = event.key.toLowerCase();
       if (!supportedKeys.has(key) || isTyping(event.target)) return;
       controllerState.keyboardKeys.add(key);
@@ -295,12 +301,9 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
       controllerState.commandSpeed[index] = Number(event.target.value);
       recomputeCommand();
     };
+    // 指针拖完滑块后释放焦点，否则焦点留在 range 上会吞掉 WASD；键盘 Tab 调节不受影响。
+    $(id).addEventListener("pointerup", (event) => event.currentTarget.blur());
   });
-  $("commandStop").onclick = () => {
-    controllerState.keyboardKeys.clear();
-    resetJoysticks();
-    recomputeCommand();
-  };
     return {
       configureCommandControls, pollGamepad, recomputeCommand, resetJoysticks, clearWalkTarget, setWalkTarget,
       get walkTarget() { return walkTarget; },

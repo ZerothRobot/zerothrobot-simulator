@@ -3,6 +3,8 @@ node_modules/
 
 # Hugging Face Space 在构建任务中生成独立的 Simulator 发布产物
 /dist-space/
+# 多页站点构建产物（npm run build 生成，不入库）
+/dist/
 # local Vite cache
 .vite/
 
@@ -11,6 +13,9 @@ node_modules/
 /public/robot/**/meshes.bin
 /public/policies/**/*.gz
 /public/wasm/
+
+# 本地构建临时目录（规避 Windows esbuild 临时目录权限问题）
+/.tmp-build/
 
 # local preview and browser artifacts
 *.log

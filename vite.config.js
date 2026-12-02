@@ -11,6 +11,7 @@ export default defineConfig({
         home: "index.html",
         docs: "docs.html",
         simulator: "simulator/index.html",
+        appearanceEditor: "appearance-editor.html",
         legacyRedirect: "playground/index.html",
       },
     },

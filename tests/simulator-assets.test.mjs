@@ -127,13 +127,14 @@ test("仿真器提供手柄状态、同场景动作 HUD 与动画导出控件", 
 });
 
 
-test("Simulator 提供受限于平地行走模式的双击目标控制", () => {
+test("Simulator 提供任意地形可用的双击目标控制", () => {
   const html = readFileSync(new URL("simulator/index.html", root), "utf8");
   const main = readFileSync(new URL("src/simulator/main.js", root), "utf8");
   const userControls = readFileSync(new URL("src/simulator/user-controls.js", root), "utf8");
   const walkTarget = readFileSync(new URL("src/simulator/walk-target.js", root), "utf8");
   assert.match(main, /canvas\.addEventListener\("dblclick", userControls\.setWalkTarget\)/);
-  assert.match(userControls, /supportsPointNavigation\(getContext\(\)\.activePolicy, terrainState\)/);
+  assert.match(userControls, /supportsPointNavigation\(getContext\(\)\.activePolicy\)/);
+  assert.match(userControls, /intersectPlane\(groundPlane/);
   assert.match(userControls, /walkTargetMarker\.visible = true/);
   assert.match(userControls, /hasManualWalkInput\(\)/);
   assert.match(walkTarget, /export function walkingCommand/);
@@ -146,7 +147,9 @@ test("首次访问引导说明自动行走和手动接管", () => {
   const onboarding = readFileSync(new URL("src/simulator/onboarding.js", root), "utf8");
   assert.match(html, /快速上手 · 01 \/ 05/);
   assert.match(html, /guide-progress[^]*?<i><\/i><i><\/i><i><\/i><i><\/i><i><\/i>/);
-  assert.match(onboarding, /双击地面自动行走/);
+  assert.match(onboarding, /双击地面让它自己走/);
+  assert.match(onboarding, /触屏长按约半秒/);
+  assert.match(onboarding, /轨迹|参考片段|行走、舞蹈/);
   assert.match(onboarding, /按 Escape 可取消目标/);
-  assert.match(onboarding, /操作任一控制器会取消自动行走并立即接管/);
+  assert.match(onboarding, /任何操作都会取消自动行走并立即接管/);
 });

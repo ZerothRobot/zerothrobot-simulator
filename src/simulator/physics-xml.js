@@ -1,7 +1,8 @@
 // Copyright (c) 2026-2027 zh
 /**
  * 内容：
- *    为 MuJoCo 生成"物理专用" MJCF：移除只用于渲染的 mesh geom 及其网格资产。
+ *    为 MuJoCo 生成"物理专用" MJCF：移除只用于渲染的 mesh geom 及其网格资产，
+ *    以及把地形编辑结果写入场景 XML。
  *
  * 背景：
  *    页面用 Three.js 渲染，网格数据改从 meshes.bin（索引化二进制）读取；
@@ -11,6 +12,9 @@
  *    这类 geom 不参与碰撞；配合 MJCF 中每个 body 都有显式 <inertial>，
  *    移除它们不改变质量、惯量与碰撞行为。
  */
+
+import { TERRAIN_SLOT_COUNT } from "./config.js";
+import { rampFaces, rampVertices, terrainBoxes, terrainState, footballBoards, footballBallSpawn, FOOTBALL, FOOTBALL_BALL_BIT } from "./terrain-model.js";
 
 /** 扫描 <default class="X"> 块（支持嵌套），返回 class → geom 默认属性。 */
 function readDefaultClasses(xml) {
@@ -105,4 +109,82 @@ export function stripVisualMeshes(xml) {
   });
 
   return { xml: withoutUnusedAssets, removedGeoms, removedMeshAssets, physicsMeshFiles };
+}
+
+/** 把当前地形碰撞组件写入场景 MJCF（浏览器环境，使用 DOMParser）。 */
+export function terrainXml(xml) {
+  const document = new DOMParser().parseFromString(xml, "text/xml");
+  const worldbodies = document.querySelectorAll("worldbody");
+  const worldbody = worldbodies[worldbodies.length - 1];
+  // 保留一个明确的平地碰撞体，移除源场景中的重复平面。
+  worldbody.querySelector('geom[name="floor"]')?.remove();
+  const definitions = terrainBoxes();
+  if (definitions.length > TERRAIN_SLOT_COUNT) throw new Error(`地形最多支持 ${TERRAIN_SLOT_COUNT} 个碰撞组件。`);
+  definitions.forEach((definition, index) => {
+    const isRamp = definition.type === "ramp";
+    if (isRamp) {
+      const asset = document.querySelector("asset") || document.documentElement.insertBefore(document.createElement("asset"), worldbody);
+      const mesh = document.createElement("mesh");
+      mesh.setAttribute("name", `simulator_ramp_${index}`);
+      mesh.setAttribute("vertex", rampVertices(definition).join(" "));
+      mesh.setAttribute("face", rampFaces.join(" "));
+      asset.append(mesh);
+    }
+    const geom = document.createElement("geom");
+    geom.setAttribute("name", `simulator_terrain_${index}`);
+    geom.setAttribute("type", isRamp ? "mesh" : "box");
+    geom.setAttribute("pos", `${definition.x} ${definition.y} ${definition.z}`);
+    if (isRamp) {
+      geom.setAttribute("mesh", `simulator_ramp_${index}`);
+      geom.setAttribute("euler", `0 0 ${definition.yaw}`);
+    } else {
+      geom.setAttribute("size", `${definition.sx} ${definition.sy} ${definition.sz}`);
+      geom.setAttribute("euler", `0 0 ${definition.yaw || 0}`);
+    }
+    geom.setAttribute("rgba", "0 0 0 0");
+    geom.setAttribute("friction", "0.9 0.1 0.1");
+    // Match MuJoCo's stable default contact response instead of the very
+    // lightly damped direct-format values that previously allowed foot sink.
+    geom.setAttribute("solref", "0.02 1");
+    geom.setAttribute("solimp", "0.9 0.95 0.001");
+    geom.setAttribute("contype", index < definitions.length ? "1" : "0");
+    geom.setAttribute("conaffinity", index < definitions.length ? "1" : "0");
+    worldbody.append(geom);
+  });
+  if (terrainState.kind === "football") {
+    // 广告板：仅与球碰撞（BALL_BIT 通道），机器人穿过不受影响。
+    for (const board of footballBoards()) {
+      const geom = document.createElement("geom");
+      geom.setAttribute("type", "box");
+      geom.setAttribute("pos", `${board.x} ${board.y} ${board.z}`);
+      geom.setAttribute("size", `${board.sx} ${board.sy} ${board.sz}`);
+      geom.setAttribute("rgba", "0 0 0 0");
+      geom.setAttribute("contype", String(FOOTBALL_BALL_BIT));
+      geom.setAttribute("conaffinity", String(FOOTBALL_BALL_BIT));
+      geom.setAttribute("friction", "0.9 0.1 0.1");
+      geom.setAttribute("solref", "0.02 1");
+      worldbody.append(geom);
+    }
+    // 足球：freejoint 动态刚体，可被机器人踢动；保留 bit0 以 resting 于地面。
+    const ball = document.createElement("body");
+    ball.setAttribute("name", "soccer_ball");
+    ball.setAttribute("pos", footballBallSpawn().join(" "));
+    const joint = document.createElement("freejoint");
+    joint.setAttribute("name", "soccer_ball_free");
+    ball.append(joint);
+    const geom = document.createElement("geom");
+    geom.setAttribute("name", "soccer_ball_geom");
+    geom.setAttribute("type", "sphere");
+    geom.setAttribute("size", String(FOOTBALL.ballR));
+    // 折中球重：0.4kg 踢不动、0.05kg 太飘；0.15kg + 中等滚动摩擦兼顾可踢与手感。
+    geom.setAttribute("mass", "0.15");
+    geom.setAttribute("rgba", "0.95 0.95 0.95 1");
+    geom.setAttribute("contype", String(1 | FOOTBALL_BALL_BIT));
+    geom.setAttribute("conaffinity", String(1 | FOOTBALL_BALL_BIT));
+    geom.setAttribute("friction", "0.6 0.01 0.01");
+    geom.setAttribute("solref", "0.02 1");
+    ball.append(geom);
+    worldbody.append(ball);
+  }
+  return new XMLSerializer().serializeToString(document);
 }

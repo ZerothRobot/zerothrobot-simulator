@@ -26,10 +26,11 @@ test("策略列表仅包含所选机器人的策略并明确任务类型", () =>
   assert.deepEqual(policiesForRobot(policies, "unknown"), []);
 });
 
-test("双击导航仅对平地且无自定义障碍的速度策略开放", () => {
+test("点击导航对所有地形开放，只要求速度指令策略", () => {
+  assert.equal(supportsPointNavigation(policies.origoAmp), true);
+  assert.equal(supportsPointNavigation(policies.origoSuperMimic), false);
   const flat = { kind: "flat", elements: [] };
+  const obstacle = { kind: "obstacle_mix", elements: [{}] };
   assert.equal(supportsPointNavigation(policies.origoAmp, flat), true);
-  assert.equal(supportsPointNavigation(policies.origoSuperMimic, flat), false);
-  assert.equal(supportsPointNavigation(policies.origoAmp, { kind: "slope", elements: [] }), false);
-  assert.equal(supportsPointNavigation(policies.origoAmp, { kind: "flat", elements: [{}] }), false);
+  assert.equal(supportsPointNavigation(policies.origoAmp, obstacle), true);
 });

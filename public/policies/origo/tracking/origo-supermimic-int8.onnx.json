@@ -38,5 +38,5 @@
     "latency_ms_median": 1.018,
     "rss_delta_mb": 72.7
   },
-  "note": "仅供浏览器演示与性能对比使用。峰值关节误差约 3.9°（Mini3 的 int8 是 0.97°），如动作观感偏差明显，可切回 fp32 或 fp16。契约/数值验证仍以 fp32 的 origo-supermimic.onnx 为准。"
+  "note": "仅供浏览器演示与性能对比使用。开环 160 tick 峰值关节误差约 3.9°，但完整 MuJoCo 闭环（四段重定向样例、601 tick）验证 int8 与 fp32 行为一致、零意外摔倒，关节/高度跟踪同量级（见 tests/quantization/supermimic-quantization.test.mjs）。WASM/CPU EP 无 fp16 内核，不要回退 fp16；如确需更高精度可切回 fp32 的 origo-supermimic.onnx。契约/数值验证仍以 fp32 为准。"
 }

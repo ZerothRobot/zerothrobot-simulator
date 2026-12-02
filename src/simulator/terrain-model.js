@@ -48,13 +48,37 @@ export function rampVertices({ sx, sy, sz }) {
   ];
 }
 
+// 足球场（借鉴 jumper scenes/football.py 的 1/5 比例思路，缩放到本场地 10x10 内）。
+// 广告板只对球固体（独立碰撞通道 BALL_BIT），机器人可穿过；标线/球门纯视觉不碰撞。
+export const FOOTBALL_BALL_BIT = 1 << 10;
+export const FOOTBALL = {
+  length: 8, width: 5.2, line: 0.024, circleR: 0.9,
+  goalW: 1.46, goalH: 0.49, boardGap: 0.4, boardH: 0.2, boardT: 0.05,
+  ballR: 0.11, ballX: 1.2,
+};
+export function footballBoards() {
+  const { length, width, boardGap, boardH, boardT } = FOOTBALL;
+  const ix = length / 2 + boardGap, iy = width / 2 + boardGap, ht = boardT / 2;
+  return [
+    box(0, iy + ht, boardH / 2, ix + ht, ht, boardH / 2, 0, "广告板"),
+    box(0, -(iy + ht), boardH / 2, ix + ht, ht, boardH / 2, 0, "广告板"),
+    box(ix + ht, 0, boardH / 2, ht, iy, boardH / 2, 0, "广告板"),
+    box(-(ix + ht), 0, boardH / 2, ht, iy, boardH / 2, 0, "广告板"),
+  ];
+}
+export function footballBallSpawn() {
+  return [FOOTBALL.ballX, 0, FOOTBALL.ballR + 0.002];
+}
+
 export function profileBoxes() {
   const height = terrainState.height;
   if (terrainState.kind === "slope") return [ramp(3.8, 0, height, 3.2, 3.2, 0, "坡道")];
+  if (terrainState.kind === "football") return [];
   if (terrainState.kind === "stairs") return Array.from({ length: 7 }, (_, index) => {
     const step = index + 1;
     return box(2 + index * 0.62, 0, height * step / 14, 0.31, 1.8, height * step / 14, 0, "阶梯");
   });
+  if (terrainState.kind === "stones") return elementBoxes({ kind: "stones", x: 2.4, y: 0, yaw: 0, length: .3, width: .3, height, columns: 4, rows: 3, gapX: .2, gapY: .34, layout: "staggered" });
   if (terrainState.kind === "obstacle_mix") {
     const random = seededRandom(terrainState.seed);
     const boxes = [];

@@ -70,7 +70,7 @@ for (const entry of await readdir(join(root, "public/robot"), { withFileTypes: t
   }
 
   const sourceBytes = (await Promise.all(packed.sourceFiles.map(async (path) => (await stat(path)).size))).reduce((sum, size) => sum + size, 0);
-  const bytes = packMeshes(packed.meshes);
+  const bytes = await packMeshes(packed.meshes);
   await writeFile(target, bytes);
   const compressed = gzipSync(bytes, { level: 9 });
   await writeFile(`${target}.gz`, compressed);

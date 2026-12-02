@@ -1,4 +1,4 @@
-// Copyright (c) 2026-2027 zh
+﻿// Copyright (c) 2026-2027 zh
 /**
  * 内容：
  *    创建 Simulator 的 Three.js 场景、相机、渲染器、光照与地面。
@@ -9,16 +9,19 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import { TERRAIN_AREA } from "./config.js";
+import { QUALITY_PROFILES } from "./quality.js";
 
-export function createScene(mount) {
+export function createScene(mount, profile = QUALITY_PROFILES.full) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#eef1ea");
   const camera = new THREE.PerspectiveCamera(42, 1, 0.01, 100);
   camera.up.set(0, 0, 1);
   camera.position.set(1.6, -2.7, 1.25);
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
+  // AA 是 WebGL 上下文创建属性，按启动档位定死；运行时切档只动 DPR 与阴影。
+  const renderer = new THREE.WebGLRenderer({ antialias: profile.aa });
+  let dprCap = profile.dpr;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, dprCap));
+  renderer.shadowMap.enabled = profile.shadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const canvasMount = document.createElement("div");
   canvasMount.className = "scene-canvas";
@@ -31,12 +34,16 @@ export function createScene(mount) {
   orbit.dampingFactor = 0.18;
   orbit.rotateSpeed = 0.48;
   orbit.panSpeed = 0.55;
+  // 平移用中键拖动：左键旋转、中键平移、滚轮缩放；右键不做任何事（避免上下文菜单抢事件）。
+  orbit.enablePan = true;
+  orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null };
+  renderer.domElement.addEventListener("contextmenu", (event) => event.preventDefault());
   orbit.zoomSpeed = 0.72;
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0x98a5b1, 2.2));
   const key = new THREE.DirectionalLight(0xffffff, 2.4);
   key.position.set(2, -3, 5);
-  key.castShadow = true;
+  key.castShadow = profile.shadows;
   scene.add(key);
 
   const floorWidth = TERRAIN_AREA.x * 2;
@@ -71,16 +78,32 @@ export function createScene(mount) {
   scene.add(grid);
 
   const resize = () => {
-    const width = mount.clientWidth;
-    const height = mount.clientHeight;
+    // 以画布容器实测尺寸为准：dock/底栏会压缩 .scene-canvas 高度，
+    // 若仍用外层 mount 全高设置缓冲而 CSS 盒更矮，画面会被纵向压扁。
+    const width = canvasMount.clientWidth;
+    const height = canvasMount.clientHeight;
     if (!width || !height) return;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, dprCap));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
   };
-  if (typeof ResizeObserver === "function") new ResizeObserver(resize).observe(mount);
+  if (typeof ResizeObserver === "function") new ResizeObserver(resize).observe(canvasMount);
   else window.addEventListener("resize", resize);
   resize();
 
-  return { scene, camera, renderer, orbit, floor, grid };
+  const applyQuality = (next) => {
+    dprCap = next.dpr;
+    const shadowsChanged = renderer.shadowMap.enabled !== next.shadows;
+    renderer.shadowMap.enabled = next.shadows;
+    key.castShadow = next.shadows;
+    if (shadowsChanged) {
+      scene.traverse((node) => {
+        if (node.isMesh && node.material) node.material.needsUpdate = true;
+      });
+    }
+    resize();
+  };
+
+  return { scene, camera, renderer, orbit, floor, grid, applyQuality };
 }
