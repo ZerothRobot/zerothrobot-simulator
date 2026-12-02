@@ -24,11 +24,12 @@ import { policiesForRobot } from "./policy-selection.js";
 import { BRIDGE_HISTORY_LENGTH, BRIDGE_OBSERVATION_SIZE } from "./bridge.js";
 import { BRIDGE_WALK_ACTION_SCALE, BRIDGE_WALK_DEFAULT_POSE, BRIDGE_WALK_PHYSICAL_TO_SIM, BRIDGE_WALK_REFERENCE, bridgeWalkReferenceInput, fromBridgeWalkPolicyOrder } from "./bridge-walk.js";
 import { M1_EDU_HISTORY_LENGTH, M1_EDU_OBSERVATION_SIZE } from "./m1-edu.js";
-import { bridgeMotionFrame, normalizeMotionOrientation, parseBridgeMotion } from "./bridge-motion.js";
+import { bridgeMotionFrame, normalizeMotionOrientation, parseBridgeMotion, rotateMotionToZeroYaw } from "./bridge-motion.js";
 import { playSceneGeneration } from "./scene-transition.js";
 import { createOnboarding } from "./onboarding.js";
 import { assertSimulatorCatalog } from "./catalog-validation.js";
 import { createPolicyRuntime } from "./policy-runtime.js";
+import { RoboRigoPolicy } from "./rl-jax-policy.js";
 import { createTelemetry } from "./telemetry.js";
 import { terrainXml } from "./physics-xml.js";
 import { createUserControls } from "./user-controls.js";
@@ -70,7 +71,7 @@ import {
 // ONNX Runtime 的 WASM 预压缩为 .gz，启动时解压为 Blob URL。
 ort.env.wasm.wasmPaths = { mjs: ortMjsUrl };
 
-let activeRobotKey = "origo", activePolicyKey = "origoAmp", selectionBusy = false;
+let activeRobotKey = "m1Edu", activePolicyKey = robots.m1Edu.defaultPolicy, selectionBusy = false;
 // 根连杆名不写死：新增机器人只要在 robots[*].rootLink 里声明，没有就退回 base_link。
 const ROOT_LINK_CANDIDATES = ["base_link", "pelvis", "trunk", "torso_link", "root"];
 function rootLinkNode(nodes) {
@@ -103,8 +104,9 @@ const simulation = {
   firstSuperMimicObservation: [],
   firstSuperMimicGoal: [],
 };
-let mujoco, model, data, referenceData, policySession, activePolicy, jointAddresses, actuatorAddresses, baseSceneXml, robotVfs, terrainSlotSet;
+let mujoco, model, data, referenceData, policySession, rlJaxPolicy, activePolicy, jointAddresses, actuatorAddresses, baseSceneXml, activeScenePath, robotVfs, terrainSlotSet;
 const policySessionCache = new Map();
+const rlJaxPolicyCache = new Map();
 let selectionProgressDownloads;
 let referenceClip, referenceCatalog, referenceRenderedFrame = -1, referenceGhost;
 // Mini3 四动作（v1.1）的参考动作；与 supermimic 的 referenceClip 分开存。
@@ -120,7 +122,25 @@ let ballAddress = null;
 let ballDrag = null;
 let goalCount = 0;
 // 参考姿态是否归一化到首帧（默认开；dev 钩子可关掉做 A/B）
-let bridgeMotionNormalizeOrientation = true;
+// 默认不归一化：契约 motion.quaternion_normalization = false，交付包 golden 里的参考就是原始朝向。
+// 归一化（q0^-1 · q）会把整段参考旋转一个首帧偏航角 —— 霹雳舞首帧偏航 160°、团身后空翻 -113°，
+// 旋转后策略看到的参考与实际不符，是这两段动作脚步发飘/摔倒的主要原因。
+let bridgeMotionNormalizeOrientation = false;
+// 起始姿态对齐方式：
+//   ref=rotate（默认）—— 参考按首帧偏航刚性旋转到 0°（位置/线速度/朝向一起转），
+//                       机器人保持单位初始姿态，画面朝向稳定；
+//   ref=raw           —— 参考用原始朝向，机器人初始朝向设为参考首帧（?clipalign=0 可再关掉）。
+// 两者物理上差一个整体偏航；rotate 的好处是不受各段动作首帧偏航（10.8°/160°/8.4°/-113°）影响。
+const referenceAlignMode = (() => {
+  if (typeof location === "undefined") return "rotate";
+  const value = new URLSearchParams(location.search).get("ref");
+  return value === "raw" || value === "rotate" ? value : "rotate";
+})();
+const clipAlignEnabled = (() => {
+  if (typeof location === "undefined") return true;
+  if (referenceAlignMode === "rotate") return false; // 参考已旋转，机器人不必再转
+  return new URLSearchParams(location.search).get("clipalign") !== "0";
+})();
 const referenceBodyNodes = new Map();
 let physicsStepsPerPolicy = POLICY_PHYSICS_STEPS;
 let cameraFollowVerticalOffset = 0;
@@ -333,14 +353,18 @@ $("qualitySelect").onchange = () => {
 };
 
 // 混合形态设备按最后一次输入重新判定；只影响自动档。
-function trackInputType(event) {
-  const next = event.type === "keydown" ? "keyboard" : event.pointerType;
+// 手柄也要能进来：之前只挂 pointerdown/keydown，所以 OSD 的「输入」永远显示不出手柄。
+function noteInputSource(next) {
   if (!next || next === lastInput) return;
   lastInput = next;
   caps = detectCaps();
   autoTier = resolveTier(caps, "auto", lastInput);
   if (TIER_RANK[sessionFloor] > TIER_RANK[autoTier]) sessionFloor = autoTier;
   applyEffectiveQuality();
+}
+
+function trackInputType(event) {
+  noteInputSource(event.type === "keydown" ? "keyboard" : event.pointerType);
 }
 document.addEventListener("pointerdown", trackInputType, { capture: true, passive: true });
 document.addEventListener("keydown", trackInputType, { capture: true });
@@ -386,12 +410,13 @@ view.scene.add(walkTargetMarker);
 
 assertSimulatorCatalog(robots, policies);
 const getRuntimeContext = () => ({
-  model, data, policySession, activePolicy, simulation, jointAddresses, actuatorAddresses,
+  model, data, policySession, rlJaxPolicy, activePolicy, simulation, jointAddresses, actuatorAddresses,
   referenceClip, get bridgeMotionClip() { return bridgeMotionClip; }, terrainSlotSet, selectionBusy,
 });
 const policyRuntime = createPolicyRuntime({ ort, THREE, getContext: getRuntimeContext });
 const telemetry = createTelemetry({ $, getContext: getRuntimeContext });
 const userControls = createUserControls({
+    onGamepadActivity: () => noteInputSource("gamepad"),
   $, THREE, terrainState, TERRAIN_AREA, getContext: getRuntimeContext,
   setNotice, startSimulation, updatePointer, raycaster, view, robot, walkTargetMarker, terrainVisual,
 });
@@ -434,6 +459,14 @@ function holdProfile(robotKey) {
     kp: base.kp,
     kd: base.kd,
     effort: base.effort,
+    scene: base.scene,
+    actuatorNames: base.actuatorNames,
+    positionActuator: base.positionActuator,
+    frictionStatic: base.frictionStatic,
+    frictionDynamic: base.frictionDynamic,
+    frictionVelocity: base.frictionVelocity,
+    peakSpeed: base.peakSpeed,
+    noLoadSpeed: base.noLoadSpeed,
     inputSize: 0,
     goalSize: 0,
     commandRanges: { vx: [0, 0], vy: [0, 0], yaw: [0, 0] },
@@ -444,15 +477,18 @@ function holdProfile(robotKey) {
 // 只加载机器人与场景（不含策略），这是"场景可见"里程碑的最短路径。
 async function loadRobotOnly(robotKey) {
   const config = robots[robotKey];
-  const robotAsset = await robotPackage(robotKey, (progress) => updateBootProgress(progress));
+  const initialPolicy = policies[config.defaultPolicy];
+  const scenePath = initialPolicy.scene || config.scene;
+  const robotAsset = await robotPackage(robotKey, (progress) => updateBootProgress(progress), scenePath);
   setBootStage("$ 正在构建物理模型与渲染网格");
   const visual = buildRobot(robotAsset);
   const vfs = new mujoco.MjVFS();
   for (const mesh of robotAsset.meshes) vfs.addBuffer(mesh.file, new Uint8Array(mesh.bytes));
-  createMujocoModel(terrainXml(robotAsset.physicsXml), terrainBoxes().length, vfs, config);
+  createMujocoModel(terrainXml(robotAsset.physicsXml), terrainBoxes().length, vfs, config, initialPolicy);
   robotVfs?.delete?.();
   robotVfs = vfs;
   baseSceneXml = robotAsset.physicsXml;
+  activeScenePath = scenePath;
   disposeRobot(robot);
   robot.add(visual.group);
   applyAppearance(robot, currentAppearance());
@@ -466,7 +502,7 @@ async function loadRobotOnly(robotKey) {
   view.orbit.target.set(0, 0, config.target);
   setComparisonMode(false);
   $("policy").title = "策略正在后台加载…";
-  reset();
+  reset({ notify: false });
   cameraFollowVerticalOffset = view.orbit.target.z - rootLinkNode(bodyNodes).position.z;
   renderTerrain();
   // 首次加载不经过 loadSelection，下拉框要在这里同步，否则会显示成别的机器人。
@@ -475,7 +511,7 @@ async function loadRobotOnly(robotKey) {
   $("trackerViewport").setAttribute("aria-label", `${config.name} MuJoCo 策略仿真画面`);
 }
 
-function createMujocoModel(xml, terrainCount, vfs = robotVfs, config = robots[activeRobotKey]) {
+function createMujocoModel(xml, terrainCount, vfs = robotVfs, config = robots[activeRobotKey], policy = activePolicy) {
   const nextModel = mujoco.MjModel.from_xml_string(xml, vfs);
   let nextData;
   try {
@@ -493,7 +529,7 @@ function createMujocoModel(xml, terrainCount, vfs = robotVfs, config = robots[ac
       // 踝关节在契约里另有 ankle_motor_torque_limit（25 N·m），比通用 effort 更严。
       ankle: /ankle/i.test(name),
     }));
-    const actuators = config.actuatorNames.map((name) => nextModel.actuator(name).id);
+    const actuators = (policy?.actuatorNames || config.actuatorNames).map((name) => nextModel.actuator(name).id);
     const slots = Array.from({ length: terrainCount }, (_, i) => nextModel.geom(`simulator_terrain_${i}`).id);
     try {
       const joint = nextModel.jnt("soccer_ball_free");
@@ -575,7 +611,10 @@ async function loadBridgeMotionClip(policy, id) {
   const motion = policy.motions.find((entry) => entry.id === id) ?? policy.motions[0];
   const bytes = await fetchBinary(publicAsset(motion.file));
   bridgeMotionClipRaw = parseBridgeMotion(new TextDecoder().decode(bytes));
-  bridgeMotionClip = bridgeMotionNormalizeOrientation ? normalizeMotionOrientation(bridgeMotionClipRaw) : bridgeMotionClipRaw;
+  bridgeMotionClip = referenceAlignMode === "rotate"
+    ? rotateMotionToZeroYaw(bridgeMotionClipRaw)
+    : bridgeMotionClipRaw;
+  if (bridgeMotionNormalizeOrientation) bridgeMotionClip = normalizeMotionOrientation(bridgeMotionClip);
   referenceRenderedFrame = -1;
   referenceAnchor = null;
   return bridgeMotionClip;
@@ -628,7 +667,7 @@ const motionOptionLabel = (title, seconds) => (Number.isFinite(seconds) && secon
   ? `${title} · ${Math.round(seconds)} s`
   : title);
 
-function addVisualBox(definition, accent = 0x7f9bb0) {
+function addVisualBox(definition, accent = 0x7f9bb0, options = {}) {
   let geometry;
   if (definition.type === "ramp") {
     geometry = new THREE.BufferGeometry();
@@ -642,8 +681,8 @@ function addVisualBox(definition, accent = 0x7f9bb0) {
   mesh.rotation.z = definition.yaw || 0;
   // 网顶斜杆要在 x-z 平面内倾斜，绕 y 轴转。
   mesh.rotation.y = definition.pitch || 0;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  mesh.castShadow = options.castShadow !== false;
+  mesh.receiveShadow = options.receiveShadow !== false;
   terrainVisual.add(mesh);
 }
 
@@ -681,8 +720,113 @@ function soccerTextureSet() {
   return soccerTextures;
 }
 
+// 球网纹理：程序化网格（白线 + 透明底），避免引额外贴图资源。
+let soccerNetTexture = null;
+function netGridTexture() {
+  if (soccerNetTexture) return soccerNetTexture;
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, size, size);
+  ctx.strokeStyle = "rgba(255,255,255,0.92)";
+  ctx.lineWidth = 4.5;
+  const cells = 8;
+  const step = size / cells;
+  for (let i = 0; i <= cells; i += 1) {
+    ctx.beginPath(); ctx.moveTo(i * step, 0); ctx.lineTo(i * step, size); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i * step); ctx.lineTo(size, i * step); ctx.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  soccerNetTexture = texture;
+  return texture;
+}
+
+// 门框杆件：两点之间拉一根圆柱（参考实现用 cylinder + capsule 拼门框，这里同款思路）。
+function addRod(from, to, radius, material) {
+  const start = new THREE.Vector3(from[0], from[1], from[2]);
+  const end = new THREE.Vector3(to[0], to[1], to[2]);
+  const direction = end.clone().sub(start);
+  const length = direction.length();
+  if (length < 1e-6) return null;
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 12), material);
+  mesh.position.copy(start).add(end).multiplyScalar(0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  terrainVisual.add(mesh);
+  return mesh;
+}
+
+// 网面：任意四边形（p1→p2 为 U 向、p1→p4 为 V 向），按边长铺网格 UV，格子大小一致。
+const NET_TILE = 0.26;
+function addNetQuad(p1, p2, p3, p4) {
+  const v1 = new THREE.Vector3(...p1);
+  const v2 = new THREE.Vector3(...p2);
+  const v3 = new THREE.Vector3(...p3);
+  const v4 = new THREE.Vector3(...p4);
+  const widthU = v1.distanceTo(v2);
+  const heightV = v1.distanceTo(v4);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([
+    ...v1.toArray(), ...v2.toArray(), ...v3.toArray(),
+    ...v1.toArray(), ...v3.toArray(), ...v4.toArray(),
+  ], 3));
+  const su = widthU / NET_TILE;
+  const sv = heightV / NET_TILE;
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute([
+    0, 0, su, 0, su, sv,
+    0, 0, su, sv, 0, sv,
+  ], 2));
+  geometry.computeVertexNormals();
+  const texture = netGridTexture().clone();
+  texture.needsUpdate = true;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    map: texture, transparent: true, opacity: .32, side: THREE.DoubleSide,
+    depthWrite: false, roughness: .95, metalness: 0,
+  }));
+  mesh.receiveShadow = false;
+  mesh.castShadow = false;
+  terrainVisual.add(mesh);
+  return mesh;
+}
+
+// 三角网面（侧网是三角形，用四边形退化 UV 会塌陷）
+function addNetTriangle(p1, p2, p3) {
+  const v1 = new THREE.Vector3(...p1);
+  const v2 = new THREE.Vector3(...p2);
+  const v3 = new THREE.Vector3(...p3);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([
+    ...v1.toArray(), ...v2.toArray(), ...v3.toArray(),
+  ], 3));
+  const su = v1.distanceTo(v2) / NET_TILE;
+  const sv = v1.distanceTo(v3) / NET_TILE;
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, su, 0, su * .5, sv], 2));
+  geometry.computeVertexNormals();
+  const texture = netGridTexture().clone();
+  texture.needsUpdate = true;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    map: texture, transparent: true, opacity: .34, side: THREE.DoubleSide,
+    depthWrite: false, roughness: .95, metalness: 0,
+  }));
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  terrainVisual.add(mesh);
+  return mesh;
+}
+
 function renderFootball() {
-  const { length, width, line, goalW, goalH, goalDepth, ballR } = FOOTBALL;
+  const { length, width, goalW, goalH, goalDepth, postR, netInset, ballR } = FOOTBALL;
   const textures = soccerTextureSet();
   view.floor.material.color.set(0x3d6a3c);
   const pitch = new THREE.Mesh(
@@ -692,34 +836,44 @@ function renderFootball() {
   pitch.position.z = 0.003;
   pitch.receiveShadow = true;
   terrainVisual.add(pitch);
-  const hl = length / 2, post = line;
-  const backH = goalH * .62;    // 后框比横梁矮，形成向后倾的网顶
-  const bar = (x, y, z, sx, sy, sz) => addVisualBox({ type: "box", x, y, z, sx: sx / 2, sy: sy / 2, sz: sz / 2, yaw: 0 }, 0xf2f4f3);
-  // 网顶两条斜杆：从横梁前端斜着连到后框顶，长度与倾角由前后高度差算出。
-  const roofSpan = Math.hypot(goalDepth, goalH - backH);
-  const roofPitch = Math.atan2(goalH - backH, goalDepth);
+
+  // ---- 球门：标准足球门形制 ----
+  // 两根前立柱 + 横梁；网从横梁向后斜下挂到地面后底梁（不是箱子形），
+  // 侧面是三角形网，后底梁贴地。参考真实球门的门线/横梁/后支架关系。
+  const hl = length / 2;
+  const halfW = goalW / 2;
+  const steel = new THREE.MeshStandardMaterial({ color: 0xeef3f2, roughness: .34, metalness: .3 });
   for (const side of [1, -1]) {
-    for (const y of [goalW / 2, -goalW / 2]) {
-      bar(side * hl, y, goalH / 2, post, post, goalH);                                  // 前立柱
-      bar(side * (hl + goalDepth), y, backH / 2, post, post, backH);                    // 后立柱
-      bar(side * (hl + goalDepth / 2), y, post / 2, goalDepth, post, post);             // 侧面底杆
-      addVisualBox({
-        type: "box",
-        x: side * (hl + goalDepth / 2),
-        y,
-        z: (goalH + backH) / 2,
-        sx: roofSpan / 2, sy: post / 2, sz: post / 2,
-        // 两侧球门的"后方"方向相反（side=+1 在 +x，side=-1 在 -x），倾角要跟着镜像，
-        // 否则左门的斜杆会朝前上方翘出框外。
-        yaw: 0, pitch: side * roofPitch,
-      }, 0xf2f4f3);                                                                     // 网顶斜杆
+    const frontX = side * hl;
+    const backX = side * (hl + goalDepth);
+    const netW = goalW - netInset * 2;
+    const netTop = goalH - netInset;
+    for (const y of [halfW, -halfW]) {
+      addRod([frontX, y, 0], [frontX, y, goalH], postR, steel);                       // 前立柱
+      addRod([frontX, y, goalH], [backX, y, 0], postR * 0.75, steel);                 // 斜撑（网顶边）
+      addRod([frontX, y, postR * 0.7], [backX, y, postR * 0.7], postR * 0.75, steel); // 地面侧梁
     }
-    bar(side * hl, 0, goalH + post / 2, post, goalW + post, post);                      // 前横梁
-    bar(side * (hl + goalDepth), 0, backH + post / 2, post, goalW + post, post);        // 后横梁
+    addRod([frontX, -halfW, goalH], [frontX, halfW, goalH], postR, steel);             // 横梁
+    addRod([backX, -halfW, postR * 0.7], [backX, halfW, postR * 0.7], postR * 0.75, steel); // 后底梁
+    // 网顶斜面：横梁下方 -> 后底
+    addNetQuad(
+      [frontX - side * netInset, -netW / 2, netTop],
+      [frontX - side * netInset, netW / 2, netTop],
+      [backX, netW / 2, netInset],
+      [backX, -netW / 2, netInset],
+    );
+    // 两侧三角网：立柱 -> 横梁 -> 后底
+    for (const y of [netW / 2, -netW / 2]) addNetTriangle(
+      [frontX - side * netInset, y, 0],
+      [frontX - side * netInset, y, netTop],
+      [backX, y, netInset],
+    );
   }
+
   for (const board of footballBoards()) addVisualBox(board, 0xd8dde2);
+
   const ball = new THREE.Mesh(
-    new THREE.SphereGeometry(ballR, 20, 14),
+    new THREE.SphereGeometry(ballR, 24, 16),
     new THREE.MeshStandardMaterial({ map: textures.ball, roughness: .55 }),
   );
   ball.castShadow = true;
@@ -746,8 +900,8 @@ async function applyTerrain() {
     createMujocoModel(terrainXml(baseSceneXml), definitions.length);
     if (activePolicy?.mode === "supermimic") referenceData = new mujoco.MjData(model);
     renderTerrain();
-    reset();
-    setStatus("浏览器物理引擎已就绪", "ready");
+    reset({ notify: false });
+    setStatus("物理引擎已就绪", "ready");
     // 说清"切到了哪个预设"，而不是笼统地说"已应用自定义地形"。
   const presetLabel = document.querySelector(`[data-scene-preset="${terrainState.kind}"]`)?.textContent?.trim();
   setNotice(`已切换到「${presetLabel || (terrainState.kind === "flat" ? "平地训练场" : "该地形")}」，碰撞同步完成。`);
@@ -770,8 +924,27 @@ async function stopSimulation(options) {
 
 function populatePolicies(robotKey, selected) {
   $("policy").replaceChildren(...policiesForRobot(policies, robotKey)
-    // 下拉只显示行为本身（平地行走 / 全身动作跟踪）；参数细节留给 title 与遥测。
+    // 下拉只显示行为本身（速度跟踪 / 全身动作跟踪）；参数细节留给 title 与遥测。
     .map(([key, policy]) => new Option(policy.label ?? `${policy.taskLabel} · ${policy.name}`, key, false, key === selected)));
+}
+
+/**
+ * rlJax 策略的"伪会话"：只提供 policy-runtime 用到的字段（输入输出名与维度）。
+ * 真正的推理在 RoboRigoPolicy.forward 里，ONNX 会话对这条路径没有任何作用。
+ */
+function createRlJaxSessionStub(policy, robot) {
+  const inputName = "obs";
+  const outputName = "action";
+  const joints = robot.jointNames.length;
+  return {
+    inputNames: [inputName],
+    outputNames: [outputName],
+    inputMetadata: [{ name: inputName, shape: [1, policy.inputSize] }],
+    outputMetadata: [{ name: outputName, shape: [1, policy.outputDim ?? joints] }],
+    run: async () => {
+      throw new Error("rlJax 策略使用 JS 前向，不应调用 ONNX 会话");
+    },
+  };
 }
 
 async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolicy, { quiet = false } = {}) {
@@ -781,26 +954,48 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
   if (!quiet) showSelectionProgress(`正在切换至 ${robots[robotKey].name}`);
   await stopSimulation();
   const nextPolicy = policies[policyKey];
-  let session, visual, vfs, robotAsset;
+  let session, visual, vfs, robotAsset, nextRlJaxPolicy;
   try {
     if (!nextPolicy || nextPolicy.robot !== robotKey) throw new Error("机器人与策略不匹配");
     if (!model) setBootStage(`$ 正在加载 ${robots[robotKey].name} 与策略资源`);
     if (!quiet) setSelectionProgressStage("正在并行获取机器人与策略资源");
     setStatus(`正在加载 ${robots[robotKey].name}…`);
-    const changeRobot = !model || robotKey !== activeRobotKey;
+    const scenePath = nextPolicy.scene || robots[robotKey].scene;
+    const changeRobot = !model || robotKey !== activeRobotKey || scenePath !== activeScenePath;
     const cachedSession = policySessionCache.get(policyKey);
-    const robotTask = changeRobot ? robotPackage(robotKey, (progress, file) => updateSelectionDownload(`robot:${robotKey}:${file}`, progress)) : Promise.resolve(null);
+    const robotTask = changeRobot ? robotPackage(robotKey, (progress, file) => updateSelectionDownload(`robot:${robotKey}:${file}`, progress), scenePath) : Promise.resolve(null);
+    // rlJax 策略的推理走浏览器原生 JS 前向（RoboRigoPolicy），ONNX 只是历史遗留的并行文件：
+    // 以前这里照样下载 ONNX 并建 ORT 会话，多花 ~1.2 MB 下载与一次 wasm 会话初始化，纯属浪费。
+    const usesOnnx = nextPolicy.mode !== "rlJax";
     // 策略权重与 ORT 的 WASM 互不依赖，并行取；只在建会话前才需要两者都到齐。
-    const bytesTask = cachedSession ? null : fetchBinary(publicAsset(nextPolicy.file), (progress) => updateSelectionDownload(`policy:${policyKey}`, progress));
-    const sessionTask = cachedSession || (async () => {
-      const [modelBytes] = await Promise.all([bytesTask, loadOrtRuntime()]);
-      return ort.InferenceSession.create(new Uint8Array(modelBytes), { executionProviders: ["wasm"] });
-    })();
-    if (!policySessionCache.has(policyKey)) {
+    const bytesTask = !usesOnnx || cachedSession
+      ? null
+      : fetchBinary(publicAsset(nextPolicy.file), (progress) => updateSelectionDownload(`policy:${policyKey}`, progress));
+    const sessionTask = !usesOnnx
+      ? Promise.resolve(createRlJaxSessionStub(nextPolicy, robots[robotKey]))
+      : cachedSession || (async () => {
+        const [modelBytes] = await Promise.all([bytesTask, loadOrtRuntime()]);
+        return ort.InferenceSession.create(new Uint8Array(modelBytes), { executionProviders: ["wasm"] });
+      })();
+    if (usesOnnx && !policySessionCache.has(policyKey)) {
       policySessionCache.set(policyKey, sessionTask);
       sessionTask.catch(() => policySessionCache.delete(policyKey));
     }
-    [session, robotAsset] = await Promise.all([sessionTask, robotTask]);
+    const jsPolicyTask = nextPolicy.mode === "rlJax"
+      ? rlJaxPolicyCache.get(policyKey) || (async () => {
+        const [manifestBytes, weightBytes] = await Promise.all([
+          fetchBinary(publicAsset(nextPolicy.jsManifest)),
+          fetchBinary(publicAsset(nextPolicy.jsWeights), (progress) => updateSelectionDownload(`policy:${policyKey}:js`, progress)),
+        ]);
+        const manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
+        return new RoboRigoPolicy(manifest, weightBytes);
+      })()
+      : Promise.resolve(null);
+    if (nextPolicy.mode === "rlJax" && !rlJaxPolicyCache.has(policyKey)) {
+      rlJaxPolicyCache.set(policyKey, jsPolicyTask);
+      jsPolicyTask.catch(() => rlJaxPolicyCache.delete(policyKey));
+    }
+    [session, robotAsset, nextRlJaxPolicy] = await Promise.all([sessionTask, robotTask, jsPolicyTask]);
     if (cachedSession) setSelectionProgressStage("策略会话已缓存，正在应用配置");
     const outputShape = session.outputMetadata[0].shape;
     if (import.meta.env.DEV) window.__origoPolicyMetadata = { input: session.inputMetadata, output: session.outputMetadata, policyKey };
@@ -832,9 +1027,10 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
       vfs = new mujoco.MjVFS();
       for (const mesh of robotAsset.meshes) vfs.addBuffer(mesh.file, new Uint8Array(mesh.bytes));
       // 交给 MuJoCo 的是剔除纯视觉网格后的 MJCF；渲染网格走 meshes.bin。
-      createMujocoModel(terrainXml(robotAsset.physicsXml), terrainBoxes().length, vfs, robots[robotKey]);
+      createMujocoModel(terrainXml(robotAsset.physicsXml), terrainBoxes().length, vfs, robots[robotKey], nextPolicy);
       robotVfs?.delete?.(); robotVfs = vfs; vfs = null;
       baseSceneXml = robotAsset.physicsXml;
+      activeScenePath = scenePath;
       // 物理模型已切换；即使后续策略步骤失败，降级姿态也要对应新机器人。
       activeRobotKey = robotKey;
       disposeRobot(robot);
@@ -858,6 +1054,7 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
       bridgeMotionClipRaw = null;
     }
     policySession = session; session = null;
+    rlJaxPolicy = nextRlJaxPolicy;
     activeRobotKey = robotKey; activePolicyKey = policyKey; activePolicy = nextPolicy;
     simulation.action = new Float32Array(robots[robotKey].jointNames.length);
     userControls.controllerState.keyboardKeys.clear(); userControls.resetJoysticks(); simulation.command.fill(0);
@@ -872,10 +1069,10 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
     $("policy").title = `${activePolicy.name} — ${activePolicy.note}`;
     $("trackerViewport").setAttribute("aria-label", `${robots[robotKey].name} MuJoCo 策略仿真画面`);
     $("actionValues").setAttribute("aria-label", `当前 ${simulation.action.length} 维动作输出`);
-    reset();
+    reset({ notify: false });
     cameraFollowVerticalOffset = view.orbit.target.z - rootLinkNode(bodyNodes).position.z;
     renderTerrain(); telemetry.drawActionChart();
-    setStatus("浏览器物理引擎已就绪", "ready");
+    setStatus("物理引擎已就绪", "ready");
     if (!quiet) finishSelectionProgress();
   } catch (error) {
     if (session && !policySessionCache.has(policyKey)) await session.release();
@@ -891,7 +1088,7 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
       userControls.configureCommandControls(); userControls.recomputeCommand();
       setComparisonMode(false);
       referenceClip = null; if (referenceGhost) referenceGhost.visible = false;
-      reset();
+      reset({ notify: false });
       setStatus("策略加载失败 · 已保持待机姿态", "error");
       setNotice(classifySimulatorError(error).hint, true);
       return;
@@ -975,11 +1172,13 @@ function checkGoal() {
   if (Math.abs(x) < length / 2 || Math.abs(y) > goalW / 2 || z > goalH) return;
   goalCount += 1;
   updateGoalDisplay();
-  reset();
+  reset({ notify: false });
   setNotice(`进球！第 ${goalCount} 球，场地已复位。`, false);
 }
 
-function reset() {
+// notify=false 用于"开机加载 / 切地形 / 切策略 / 自动复位"这些内部调用：
+// 那时界面正在展示它们自己的提示，再弹一句"已复位"只会让人以为哪里出错了。
+function reset({ notify = true } = {}) {
   userControls.clearWalkTarget();
   if (!model || !data || !activePolicy) return;
   mujoco.mj_resetData(model, data);
@@ -1019,7 +1218,7 @@ function reset() {
   } else {
     data.qpos[0] = 0;
     data.qpos[1] = 0;
-    data.qpos[2] = robots[activeRobotKey].height;
+    data.qpos[2] = activePolicy.spawnHeight || robots[activeRobotKey].height;
     data.qpos[3] = 1;
     data.qpos[4] = data.qpos[5] = data.qpos[6] = 0;
     activePolicy.defaultPose.forEach((value, index) => { data.qpos[jointAddresses[index].qpos] = value; });
@@ -1027,8 +1226,21 @@ function reset() {
     settleSpawnHeight();
   }
   if (activePolicy.mode === "bridgeMotion" && bridgeMotionClip) {
+    const start = bridgeMotionFrame(bridgeMotionClip, 0);
+    // 初始朝向对齐参考首帧：四段动作的首帧偏航差别很大（蒙古舞 10.8°、后空翻 8.4°、
+    // 团身后空翻 -113°、霹雳舞 160°）。机器人若固定从单位姿态起步，策略开头要先追这个
+    // 偏航差，霹雳舞/团身后空翻这种大角度就会表现为起步脚步乱、甚至摔倒。
+    // ?clipalign=0 可关掉用于对比。
+    if (clipAlignEnabled) {
+      const [w, x, y, z] = start.quaternion;
+      const norm = Math.hypot(w, x, y, z) || 1;
+      data.qpos[3] = w / norm;
+      data.qpos[4] = x / norm;
+      data.qpos[5] = y / norm;
+      data.qpos[6] = z / norm;
+    }
     // 机器人站在原点，虚影按"第 0 帧 = 机器人当前位姿"平移。
-    const clipRoot = bridgeMotionFrame(bridgeMotionClip, 0).rootPosition;
+    const clipRoot = start.rootPosition;
     referenceAnchor = [data.qpos[0] - clipRoot[0], data.qpos[1] - clipRoot[1], data.qpos[2] - clipRoot[2]];
   }
   data.ctrl.fill(0);
@@ -1057,7 +1269,7 @@ function reset() {
   mujoco.mj_forward(model, data);
   updateRobot();
   // 重置会清掉 walkTarget / 里程 / 历史，上一条"已设定行走目标"就不成立了，必须换掉。
-  setNotice("已复位，站位、时间、里程都清零了。", false);
+  if (notify) setNotice("已复位，站位、时间、里程都清零了。", false);
   if (activePolicy.mode === "supermimic" || activePolicy.mode === "bridgeMotion") updateReferenceScene(true);
 }
 
@@ -1282,7 +1494,6 @@ const simulationLifecycle = createSimulationLifecycle({
   getContext: getRuntimeContext,
   period: () => actualPolicyDt * 1000,
   step: async (isCurrent) => {
-    userControls.pollGamepad();
     if (userControls.walkTarget) userControls.recomputeCommand();
     const inferStart = performance.now();
     if (!await policyRuntime.step(isCurrent) || !isCurrent()) return;
@@ -1296,11 +1507,19 @@ const simulationLifecycle = createSimulationLifecycle({
     osdStepCount += 1;
     // 拖拽中的球每拍钉在指针位置（pointermove 之间不会被重力拽下去）
     if (ballDrag && ballAddress) setBallPosition(ballDrag.point);
+    // 草地滚动阻力：MuJoCo 在 condim=3 下没有滚动阻力，球会一直滚；
+    // 这里对线速度与角速度同比例衰减，保证"滚"的形态不变、只是逐渐减速。
+    if (ballAddress && FOOTBALL.ballRollResist > 0 && !ballDrag) {
+      // actualPolicyDt = 一次策略周期（50 Hz 时 0.02 s）
+      const decay = Math.max(0, 1 - FOOTBALL.ballRollResist * (actualPolicyDt || 0.02));
+      const dof = ballAddress.dof;
+      for (let axis = 0; axis < 6; axis += 1) data.qvel[dof + axis] *= decay;
+    }
     checkGoal();
     if (activePolicy.mode === "supermimic") {
       simulation.referenceFrame += 1;
       if (simulation.referenceFrame >= referenceClip.frames) {
-        reset();
+        reset({ notify: false });
         setNotice("参考动作播放完毕，已回到起点。");
       }
     }
@@ -1309,7 +1528,7 @@ const simulationLifecycle = createSimulationLifecycle({
       simulation.referenceFrame = Math.min(simulation.referenceFrame + 1, bridgeMotionClip.frames - 1);
     }
     if (data.qpos[2] < -0.2) {
-      reset();
+      reset({ notify: false });
       setNotice("跑出场地了，已自动复位。");
     }
   },
@@ -1319,8 +1538,8 @@ const simulationLifecycle = createSimulationLifecycle({
   },  onStateChange: (running, reason) => {
     $("start").textContent = reason === "hidden" || reason === "suspended" ? "继续" : running ? "暂停" : "开始";
     // 恢复运行时必须把暂停文案撤掉，否则会出现"按钮是暂停、状态写着已暂停"的自相矛盾。
-    if (running) setStatus("浏览器物理引擎已就绪", "ready");
-    else if (reason === "hidden") setStatus("已自动暂停（切回本页继续）", "ready");
+    if (running) setStatus("物理引擎已就绪", "ready");
+    else if (reason === "hidden") setStatus("已自动暂停（回到本页会自动继续）", "ready");
   },
 });
 
@@ -1332,6 +1551,9 @@ let renderLoopActive = false, renderFrameHandle = null;
 let lastFrameTs = null, lastFrameDelta = 1 / 60, fpsEma = 0, osdLastDraw = 0;
 let osdStepCount = 0, osdLastSteps = 0, osdHzLastTs = 0;
 function renderFrame(timestamp) {
+  // 手柄轮询必须跟着渲染循环走：以前写在物理步里，一旦暂停（含切窗口导致的自动暂停）就完全停止轮询，
+  // 于是切走再回来、或者重新插拔接收器，都识别不到设备。
+  userControls.pollGamepad();
   const now = Number.isFinite(timestamp) ? timestamp : performance.now();
   lastFrameDelta = lastFrameTs === null ? 1 / 60 : Math.min(0.1, Math.max(0.001, (now - lastFrameTs) / 1000));
   if (lastFrameTs !== null && now > lastFrameTs) {
@@ -1436,7 +1658,7 @@ $("motionClip").onchange = async () => {
       if (!referenceClip) throw new Error("未找到所选 SuperMimic 动作轨迹");
     }
     syncMotionChips();
-    reset();
+    reset({ notify: false });
   } catch (error) {
     setNotice(error.message || String(error), true);
   } finally {
@@ -1747,6 +1969,28 @@ initializeMujoco()
           const bounds = view.renderer.domElement.getBoundingClientRect();
           return { x: bounds.left + (point.x + 1) * bounds.width / 2, y: bounds.top + (1 - point.y) * bounds.height / 2, depth: point.z };
         },
+        // 手柄诊断（仅 dev）：浏览器实际看到的手柄、映射、摇杆值
+        gamepadInfo: () => userControls.gamepadInfo?.() ?? null,
+        // 取景（仅 dev）：拍照核对形制用，直接摆相机与轨道中心。
+        setCamera: ({ position, target, fov } = {}) => {
+          // 关掉"机器人居中"跟随，否则每帧会把 orbit.target 拉回机器人，取景摆不住
+          cameraFollowEnabled = false;
+          if (fov) {
+            view.camera.fov = fov;
+            view.camera.updateProjectionMatrix();
+          }
+          if (position) view.camera.position.set(position[0], position[1], position[2]);
+          if (target) {
+            view.orbit.target.set(target[0], target[1], target[2]);
+            simulation.walkTarget = null;
+          }
+          if (position) {
+            view.camera.position.set(position[0], position[1], position[2]);
+            view.orbit.update();
+          }
+          view.orbit.update();
+          return { position: view.camera.position.toArray(), target: view.orbit.target.toArray() };
+        },
         // 虚影诊断（仅 dev）：偏移、参考根高、虚影与实体各自的接触高度。
         ghostInfo: () => {
           if (!referenceData) return null;
@@ -1772,7 +2016,8 @@ initializeMujoco()
         setOrientationNormalize: (enabled) => {
           bridgeMotionNormalizeOrientation = Boolean(enabled);
           if (bridgeMotionClipRaw) {
-            bridgeMotionClip = enabled ? normalizeMotionOrientation(bridgeMotionClipRaw) : bridgeMotionClipRaw;
+            const base = referenceAlignMode === "rotate" ? rotateMotionToZeroYaw(bridgeMotionClipRaw) : bridgeMotionClipRaw;
+            bridgeMotionClip = enabled ? normalizeMotionOrientation(base) : base;
           }
           return { normalized: bridgeMotionNormalizeOrientation };
         },
@@ -1912,6 +2157,24 @@ initializeMujoco()
         },
         applyTerrain: () => applyTerrain(),
         setTerrain: (kind, elements) => { terrainState.kind = kind; terrainState.elements = elements; },
+        // 踢球（仅 dev）：直接给足球一个初速度，用来量滚动距离/阻尼是否接近真实。
+        kickBall: ({ vx = 0, vy = 0, vz = 0, wx = 0, wy = 0, wz = 0 } = {}) => {
+          if (!ballAddress || !data) return null;
+          data.qvel[ballAddress.dof] = vx;
+          data.qvel[ballAddress.dof + 1] = vy;
+          data.qvel[ballAddress.dof + 2] = vz;
+          data.qvel[ballAddress.dof + 3] = wx;
+          data.qvel[ballAddress.dof + 4] = wy;
+          data.qvel[ballAddress.dof + 5] = wz;
+          mujoco.mj_forward(model, data);
+          return Array.from(data.qvel.slice(ballAddress.dof, ballAddress.dof + 6));
+        },
+        // 球速（线速度模长）
+        ballSpeed: () => {
+          if (!ballAddress || !data) return null;
+          const v = data.qvel;
+          return Math.hypot(v[ballAddress.dof], v[ballAddress.dof + 1], v[ballAddress.dof + 2]);
+        },
         ball: () => {
           if (!model || !data) return null;
           try {
@@ -1968,7 +2231,7 @@ initializeMujoco()
   .then(() => {
     if (policySession) {
       $("start").title = "";
-      setStatus("浏览器物理引擎已就绪", "ready");
+      setStatus("物理引擎已就绪", "ready");
     } else {
       $("start").title = "策略加载失败，请重新选择策略重试";
     }

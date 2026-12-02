@@ -4,7 +4,7 @@ package:
   name: mini3-cuboi-four-motion-mengguwu
   version: 1.0.0
   interface_id: sha256:899330bc8c91be6fc2d2296d3048248f2f8731853dc999388c7c4fd4f5a93fe7
-  package_id: sha256:8f299657a13bcdcbe3d5be8a0fd1479132287eacc574485a409f2ba9f327a5af
+  package_id: sha256:fe48bee7d369f92684b7bca8020511430e10f8ca3a3b26f8ebf8fe8b6ebd6346
 profile:
   id: humanoid-motion-control
   version: 1
@@ -53,7 +53,7 @@ artifacts:
 - id: policy
   path: policy.onnx
   format: onnx
-  sha256: sha256:a14c90e4f2f25832070f8bbd3d1892ca8e646bd85c10b8cc584a4fac1c512e44
+  sha256: sha256:0a7a4bb9e3605d6643d0c89a9f742f58204c321b6c9467e3e49397443bbf78cb
   size_bytes: 32322400
 graphs:
   policy:
@@ -657,12 +657,12 @@ tests:
     relative: 0
   inputs:
     path: tests/dance_hold_reset_inputs.npz
-    size_bytes: 537071
-    sha256: sha256:1cd93498d3e35bfb32e8c20d24362b159387339ff4e126808fe5a1d9df67a4d1
+    size_bytes: 537256
+    sha256: sha256:3f4fa288a6dcc14aee892b0ee373b3df78626cdc9d4bea1c454d7618867e8a32
   expected:
     path: tests/dance_hold_reset_expected.npz
-    size_bytes: 543706
-    sha256: sha256:02350ca60cd1db65f9405aa370a42add949297e3db12df6af7995bf4288c5845
+    size_bytes: 543755
+    sha256: sha256:ec75241538cc7bc4a252efc5383d91484b5b03e6a5ce5bd56c321b94d722d993
 extensions:
   com.supermimic.mini3:
     version: 1
@@ -974,23 +974,24 @@ extensions:
         reset: runtime supplies an explicit command
         fallback: forbidden
 provenance:
-  source_revision: 31ad2343bb960bdcc402bf6854c3a3d60d1f5a87
+  source_revision: 1cd97cf71adf64ee510c2b918b17a80ab5b7179c
   source_dirty: false
-  source_tree_sha256: 3a6ddc25f9b324afdeb30e53d8ae649627b681b9377e0f993297e3db39aa6357
+  source_tree_sha256: d5c5e924d6eb63dbd59d14b07d1761d6c06265923c7db2614d17507c40196695
   source_files:
     src/supermimic/sim2sim/export_robot_policy.py: 6e7a15616720274a1e771e67f54d8292ec8d8a468edc8d308e5f222d98a22cdc
     src/supermimic/__init__.py: 125f22c257d97507d23ebfb893b5afc51031273f46c9dbbc079800df93064111
-    src/supermimic/config.py: e5ebd11d359acc5c9a9286ebb907830601be862bc31729747c8e69976a803444
+    src/supermimic/config.py: fdae08d820b243d3c30b2dc4d1ee84a309429900031064fad1ba5b8a9890f4ae
     src/supermimic/data/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     src/supermimic/data/mini3_dance.py: 4eeb8b9353af15f7fb53ca365ff96ba4a7ec4344d03340cb0a899cf09981c669
     src/supermimic/data/motion_convert.py: 324736060de29ddc71f430abadad13bb7a2c2b301430cac8521598abf9b376d8
     src/supermimic/data/packed_library.py: b856f7fc490bf7ce1038ee37bbbb1511a823231e0586af1348aef3a955191e6a
-    src/supermimic/data/recorder.py: da9c83b82cc784a5041b59c58a92b7ced76ecad144aad5cfb22312b3bb2c1bc7
-    src/supermimic/data/replay_buffer.py: 461a0b4c0de2425e44cdbdcf5bb19109727384cd5b6ccd537d12d442ae9720f8
+    src/supermimic/data/recorder.py: 0c939ce39ca3fc3e1be9aaf17d578282459b676a3ac6337904bd0225df468a42
+    src/supermimic/data/replay_buffer.py: bfc9d5c810c1e5796b0a02b4b28f8470a144502444e2e3903f9cc56322d7fd11
     src/supermimic/envs/__init__.py: b36abb114ec085e37e921d06dd92dee004151f73bccb24fdf59bccf990e15804
     src/supermimic/envs/actions.py: 1aff867e972ba837cc66f61dced65aefc7a16430b21a9520c7a23423e7c97c24
     src/supermimic/envs/delays.py: e1a9584d6ef1b58fc726be27a02b414c81ed8516f35fc49fd6ac518644658658
     src/supermimic/envs/domain_randomization.py: f682bf666f4e177b8d9a7cede263a6ccfa9dcda1a80c3d7d3bb5822896e40168
+    src/supermimic/envs/four_motion_terrain.py: fbb9c4c72ccca0f3ba41981fd677db25b85d599c4d5c11dcee3fac7f6ca6e9fc
     src/supermimic/envs/mdp/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     src/supermimic/envs/mdp/commands.py: 4032ca1c66514bb7c54c83f719e891f4f591be4be598a6c27b37332ee2c16ccf
     src/supermimic/envs/mdp/motion_library.py: efb66db5b288beb0f3059a016a32af11cc41d86f7e8aedd3092060b7adb21ce4
@@ -1000,10 +1001,13 @@ provenance:
     src/supermimic/envs/mdp/velocity_command.py: 0230f9129f62d8ecf67b08b74bed58533f611c2a1687eb34bea489484c12b66c
     src/supermimic/envs/mdp/walk_diagnostics.py: 1dd9800e8b4eaefac0cd60e39a014d69e1cbc23af4991b748432852adc21f8ac
     src/supermimic/envs/sim_context.py: 7be64404af05ef96ad737412cb7a7e2aa13ea5eb78557af6541eb139588f3dd8
-    src/supermimic/envs/state_io.py: 1f3881e85bdbd02a44f2b29603fbdb1c52afe00ccbf98aa7f5a54c5d4bff9184
-    src/supermimic/envs/tracking_env_cfg.py: 7a66024cbdee659d58cc407f6d1baf81497a9790632de631b634b74887dc7fe2
+    src/supermimic/envs/state_io.py: e2a4325647acd6fec45058654a074608afd209642993315fde9be3abd0f5fc8f
+    src/supermimic/envs/tracking_env_cfg.py: 4c97ceafb621a6e17091ef96d05c8c4eb611ffa291a2a26f2247851fc64ec62b
     src/supermimic/envs/walk_env_cfg.py: 0f9009d9d9943680ef92f28a37ab8570948320897cafe227e57d5d76e0c6c2a8
     src/supermimic/envs/walk_push.py: 1a912ecea12e3f6c563761f535cd3aa9d1fce41aaaf6ef33ac88c476565afc62
+    src/supermimic/envs/zjj_dance/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    src/supermimic/envs/zjj_dance/dance_terrain.py: dd12914e991040ac48d99377a96120a71bd0ed008c0d370dd02d1ecc7020d879
+    src/supermimic/envs/zjj_dance/terrain_source.py: 4715b77e3d435ffdcb569cee7ac269962b1bd94d16a41085a602bcde5128fa23
     src/supermimic/eval/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     src/supermimic/eval/benchmark.py: 44c50c2e562d47a9a248349a8daae87531b84246161ff27613dfe84020b802ff
     src/supermimic/imagination/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
@@ -1016,7 +1020,7 @@ provenance:
     src/supermimic/kinematics/g1_fk.py: 4635eea9db60cc1f0541a1ed480986392984dbf8e83802775bb3d53665a91657
     src/supermimic/kinematics/rotations.py: e4120edd12b5fdf97a1927a6d4a14b392d2d2736308bb473f6ffa89219aa0c47
     src/supermimic/mini3/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-    src/supermimic/mini3/checkpoint.py: 6f70be936ab03ac098de366b2c1fb2d1b494529e8090656784277299ddc2cd45
+    src/supermimic/mini3/checkpoint.py: 26072881104a790ace88e88d0c72728db0e0e140bfab3dda55cb1179494605ac
     src/supermimic/mini3/checkpoint_migration.py: e3fdcb247770f8e14781f08a6432249370c815f2554a31a6e57a2df313de6fd6
     src/supermimic/mini3/dynamics_contract.py: 8657f2f0897963ac9a4ec9518c7752f2731b9513d28ce2831c410b9263e6fc99
     src/supermimic/mini3/mjlab_robot.py: c926f81b9f125568a0441ad1d41466e004eb5c18a7aa8eafeafb855fdbd010d6
@@ -1032,7 +1036,7 @@ provenance:
     src/supermimic/sim2sim/contract_manifest.py: 1c0f2ae274c39387468ba9e8c1d9795f9450bb04115d43505765fd63330a8528
     src/supermimic/sim2sim/contract_policy.py: b9e8b58ecc9a64a00bb1d0e157dc65eb251ff239c4a183492bafd615782162cd
     src/supermimic/sim2sim/controls.py: 4c1c00d62c20724519388e272d7060c242cd51f7a31ba06d9e10253f1a38309e
-    src/supermimic/sim2sim/physics.py: 9e2c72159508809f2388ece0f4a64e134391d3d458b11010c421708abeaa430e
+    src/supermimic/sim2sim/physics.py: 246218f49c562b1ae4012c5bb91f27dd46948c9999be122f7b1b79325f9ba3c3
     src/supermimic/sim2sim/policy.py: 712a844102b0b603e362a00068545d576cd4fee0ce70a2c0dd4033383fde86ce
     src/supermimic/sim2sim/producer_conformance.py: c1027095fcf996eae26c0365a889b62cd63d785eb541e258d503a2aa6dc7a432
     src/supermimic/sim2sim/viewer.py: 50fa55ba63eaefab83d2af595cfd05c853ac54a1b8579d131ece5304cdc97ab8
@@ -1043,7 +1047,7 @@ provenance:
     src/supermimic/training/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     src/supermimic/training/distributed.py: ebf2d6d37ce6102f55941c0ab328c9deb4021964c46f7bd35a8bc1bb767f5a21
     src/supermimic/training/export.py: b3b02ff9cb3ba011a5f444b33ae18016444c491d66de77a78ef2fec44c2ee4c3
-    src/supermimic/training/loop.py: c6e6d8caaffb726178a6ec9fe7db1d37c4edfad9492aaa8d4b8db2a1c2c694f7
+    src/supermimic/training/loop.py: 7df5cf5c1388fe6f0f0c600878c6522e5bba870480529bb10e70377e1acaaa66
     src/supermimic/training/schedule.py: 3848bc4432d6f87bc81d93660dff0cbe7491122f4f0413c42808be27cef6c2ee
     src/supermimic/world_model/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     src/supermimic/world_model/dynamics.py: 1e5f76ad5ca31fed8a5cf19bc95550009b2721014a867db50f4dbb063df43d79
@@ -1055,9 +1059,9 @@ provenance:
     src/supermimic/world_model/world_model.py: 68194c10dea0e3babe8f9f2c50742d515c4bfcce93f1cae94e4c7566137d6260
   exporter_sha256: 6e7a15616720274a1e771e67f54d8292ec8d8a468edc8d308e5f222d98a22cdc
   checkpoint_name: ckpt_latest.pt
-  checkpoint_sha256: 6457f91e3f63b6df17fb897fd42edc56b49c9ed34cc2f546f1edd6f4ba69fbce
-  iteration: 29289
-  num_updates: 11700
+  checkpoint_sha256: f6b73f68b6f927b60c639795739defa9081a9c05f93177aa2c419d47cece17a9
+  iteration: 29642
+  num_updates: 11841
   policy_updated: true
   control_sha256: 3e560a4c984023ca9664d2029223a46a8fd7bf6e65c9ef4f508bf24da062c635
   resolved_policy_config:
@@ -1094,7 +1098,7 @@ provenance:
     - 1.0
     - 1.0
   robot_identity_source: export-time local Mini3 assets; historical checkpoints do not store asset hashes
-  v10_actor_sha256: 904efb6cc351116d367bead13da1b8132c0127fba382f8cdb75c6bd501d1b969
+  v10_actor_sha256: 38a63494afdd4535a51241e75e7ca7bfd5248fa161e096d5090e5c92aa36e68f
   file_binding_exporter_sha256: 8b3669ed294d3bbef9ea24a7f109c72be05b5161856e21e8e2df11f228cd35fe
   motion_npz_sha256: d4f51b25cce2c08238fb68256e4b66d8583834177ee88f73b63177fc57478145
 capabilities:

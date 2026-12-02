@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "predev": "npm run assets:compress",
-    "build": "vite build && node scripts/prune-build.mjs && node scripts/prerender-docs.mjs && node scripts/select-simulator-entry.mjs",
+    "build": "vite build && node scripts/prune-build.mjs",
     "prebuild": "npm run assets:compress",
     "build:space": "vite build --config vite.space.config.js && node scripts/finalize-space-build.mjs",
     "prebuild:space": "npm run assets:compress",
@@ -14,7 +14,6 @@
     "assets:compress": "node scripts/pack-meshes.mjs && node scripts/compress-assets.mjs",
     "test": "node --test tests/*.test.mjs",
     "pretest": "npm run assets:compress",
-    "test:simulator": "node --test tests/simulator-assets.test.mjs",
     "test:quantization": "node --test tests/quantization/*.test.mjs",
     "check": "npm run build && npm run build:space && npm test"
   },

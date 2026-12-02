@@ -18,7 +18,8 @@ const read = (path) => readFileSync(new URL(path, output), "utf8");
 
 test("Space 产物以 Simulator 为唯一页面入口", options, () => {
   assert.match(read("index.html"), /<title>Simulator<\/title>/);
-  for (const path of ["website.html", "docs.html", "docs", "simulator/index.html", "playground/index.html", "404.html", "robots.txt"]) {
+  // 仓库已收敛为仿真器单页：这些站点文件不应再出现在产物中
+  for (const path of ["website.html", "docs.html", "docs", "simulator", "playground", "dev"]) {
     assert.equal(exists(path), false, path);
   }
   assert.equal(exists("assets"), true);

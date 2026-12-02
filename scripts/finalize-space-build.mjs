@@ -59,18 +59,24 @@ async function copyRobotAssets(robot) {
   }
 }
 
-const simulatorEntry = join(output, "simulator/index.html");
+// 仓库收敛为仿真器单页后，Vite 直接产出 dist-space/index.html，不再有 simulator/ 子目录。
 const rootEntry = join(output, "index.html");
-if (!(await exists(simulatorEntry))) throw new Error("Vite did not generate the Simulator entry file");
-await rename(simulatorEntry, rootEntry);
-await rm(join(output, "simulator"), { recursive: true, force: true });
+if (!(await exists(rootEntry))) throw new Error("Vite did not generate the simulator entry file");
 for (const file of await readdir(join(output, "assets"))) {
   if (file.endsWith(".wasm")) await unlink(join(output, "assets", file));
 }
 
-for (const robot of Object.values(robots)) await copyRobotAssets(robot);
+const sceneOwners = new Map();
+for (const item of [...Object.values(robots), ...Object.values(policies)]) {
+  if (item.scene) sceneOwners.set(item.scene, item);
+}
+for (const item of sceneOwners.values()) await copyRobotAssets(item);
 for (const policy of Object.values(policies)) await copyPreferredAsset(policy.file.replace(/^\//, ""));
 for (const policy of Object.values(policies)) {
+  // RL-JAX 的原生 JS MLP 权重与 manifest：运行时按原路径 fetch，Space 必须显式携带。
+  for (const key of ["jsManifest", "jsWeights"]) {
+    if (policy[key]) await copyPublicResource(policy[key].replace(/^\//, ""));
+  }
   if (policy.motionFile) await copyPublicResource(policy.motionFile.replace(/^\//, ""));
   // 动作跟踪一栏把多段参考动作收进 motions 列表（一个策略入口 + 动作下拉），
   // 这些资产同样得显式搬进 Space，否则线上切动作会 404 并回退到默认策略。
@@ -97,17 +103,13 @@ await copyDirectory("textures/soccer");
 // 中文字体分片同理：缺了会静默回落到系统字体（子集里没有的字反而看不出问题）。
 await copyDirectory("fonts/sarasa");
 
-const sourceHtml = await readFile(join(root, "simulator/index.html"), "utf8");
+const sourceHtml = await readFile(join(root, "index.html"), "utf8");
+// 入口搬到仓库根目录后，页面里引用的是站点根绝对路径（/brand/…、/favicon.svg），
+// 这里按同样的写法把它引用的品牌资源搬进 Space。
 const referencedBrandAssets = new Set([
-  ...[...sourceHtml.matchAll(/(?:src|href)="\.\.\/(brand\/[^"?#]+|favicon\.svg)"/g)].map((match) => match[1]),
+  ...[...sourceHtml.matchAll(/(?:src|href)="\/(brand\/[^"?#]+|favicon\.svg)"/g)].map((match) => match[1]),
 ]);
 for (const asset of referencedBrandAssets) await copyPublicResource(asset);
-
-// Space 把 simulator/index.html 提到根目录后，指向站点根的原相对路径要改成根绝对路径，
-// 否则 favicon、品牌图与返回站点的链接在 Space 上全部 404。
-const entryHtml = await readFile(rootEntry, "utf8");
-const rewritten = entryHtml.replaceAll('"../', '"/');
-if (rewritten !== entryHtml) await writeFile(rootEntry, rewritten);
 
 // Hugging Face Space 需要 README 的 YAML 头声明 SDK，否则会按默认（非 static）加载。
 const spaceReadme = [

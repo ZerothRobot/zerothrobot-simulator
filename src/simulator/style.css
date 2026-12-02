@@ -279,7 +279,13 @@ select { background: var(--paper); border: 1px solid var(--line-strong); border-
 /* 抽屉底边让出摇杆区：之前 100% 盖住两个摇杆并吞掉触摸，"调限幅→立刻试走"被切断 */
 .setup-drawer { background: var(--paper); border-top: 1px solid var(--line-strong); bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 16px); left: 0; max-height: min(42dvh, calc(100dvh - var(--tabs-h, 0px) - var(--joy-h, 0px) - var(--hud-top, 56px) - 24px)); overflow: auto; padding: 10px; position: absolute; right: 0; z-index: 4; }
 .setup-drawer[hidden] { display: none; }
-.setup-drawer .lib { border-right: 0; padding: 0; }
+.setup-drawer .lib { border-right: 0; overflow: visible; padding: 0; }
+/* 抽屉高度由内容决定，而 .swatch 是 flex:1 1 auto：没有父高度可继承就会塌成 0，
+   结果窄屏下外观只剩被裁掉一半的皮肤名。这里给出明确高度。 */
+.setup-drawer #appearanceCards { gap: 6px; }
+.setup-drawer #appearanceCards .cardlet { flex: 1 1 0; min-width: 0; padding: 3px; }
+.setup-drawer #appearanceCards .swatch { flex: 0 0 auto; height: 58px; }
+.setup-drawer #appearanceCards .cardlet .nm { font-size: .62rem; margin-top: 3px; }
 /* 抽屉里保留标题栏：调色台/导入这些工具在移动端也要能点到 */
 .setup-drawer .lib-head { margin-bottom: 6px; }
 /* 折叠后不能只剩一个「+」：抽屉里保留库名，卡片字号也放回 0.8rem */
@@ -393,7 +399,13 @@ body.hud-hidden .virtual-joystick, body.hud-hidden .motion-hud, body.hud-hidden 
   #scene { height: 100dvh; min-height: 360px; }
   .onboarding { right: 12px; top: calc(var(--hud-top) - 25px); }
   #scene.onboarding-open .motion-hud { visibility: hidden; }
-  .top-bar { gap: 8px 10px; padding-top: max(9px, env(safe-area-inset-top)); grid-template-areas: "brand status actions" "selectors selectors selectors"; grid-template-columns: auto minmax(0, 1fr) auto; left: 8px; padding: 9px 10px; right: 8px; top: 8px; }
+  /* 三行：品牌 + 状态 / 操作按钮 / 选择器。
+     原来 actions 挤在第一行，状态区被压到 0 宽，画质下拉和状态文字会直接压在公司 logo 上。 */
+  .top-bar { gap: 8px 10px; padding-top: max(9px, env(safe-area-inset-top)); grid-template-areas: "brand status" "actions actions" "selectors selectors"; grid-template-columns: auto minmax(0, 1fr); left: 8px; padding: 9px 10px; right: 8px; top: 8px; }
+  .top-bar .top-status { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: flex-end; min-width: 0; }
+  .top-bar .top-main-actions { flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+  /* 状态文案再长也只裁切，不会盖到品牌上 */
+  .top-bar .pill { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .brand { gap: 7px; }
   .brand-text small { display: none; }
   .brand-text strong { font-size: .78rem; }
@@ -699,3 +711,29 @@ body { min-height: 100dvh; }
    向外扩的描边会被裁掉，所以场景这一步改为向内描边 ---------- */
 .scene-canvas.guide-target-active { border-radius: 0; outline: 2px solid var(--accent); outline-offset: -4px; }
 .scene-canvas.guide-target-active::after { border: 2px solid var(--accent); border-radius: 12px; content: ""; inset: 10px; pointer-events: none; position: absolute; }
+
+/* 窄屏引导面板：之前同时钉了 top 和 bottom（base 规则给 top，窄屏规则给 bottom），
+   两者一起生效就把面板拉满整屏，内容下面留出几百像素空白。
+   这里把 top 归位 auto、高度交回内容，只保留 max-height 兜底滚动。 */
+@media (max-width: 890px) {
+  .onboarding {
+    bottom: auto;
+    height: auto;
+    max-height: calc(100dvh - var(--hud-top) - 130px);
+    overflow: auto;
+    top: calc(var(--hud-top) - 25px);
+  }
+}
+
+@media (max-width: 560px) {
+  .onboarding {
+    bottom: calc(136px + env(safe-area-inset-bottom));
+    height: auto;
+    left: 8px;
+    max-height: calc(100dvh - var(--hud-top) - 150px);
+    max-width: none;
+    right: 8px;
+    top: auto;
+    width: auto;
+  }
+}

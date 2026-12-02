@@ -26,3 +26,6 @@ node_modules/
 Thumbs.db
 .vscode/*
 !.vscode/settings.json
+# 开发过程材料：设计/研究文档、对外资产需求单、文案草稿，都不随仓库/产物发布
+/dev/
+/docs/

@@ -33,8 +33,7 @@ const required = [
   "public/404.html",
   "public/fonts/OFL.txt",
   "src/simulator/assets/silkscreen-latin.woff2",
-  "simulator/index.html",
-  "playground/index.html",
+  "index.html",
   "src/simulator/main.js",
   "src/simulator/camera-follow.js",
   "src/simulator/onboarding.js",
@@ -115,7 +114,7 @@ test("SuperMimic 网页策略与 baseline 检查点一致", () => {
 });
 
 test("仿真器提供手柄状态与同场景动作 HUD", () => {
-  const html = readFileSync(new URL("simulator/index.html", root), "utf8");
+  const html = readFileSync(new URL("index.html", root), "utf8");
   const main = readFileSync(new URL("src/simulator/main.js", root), "utf8");
   const controls = readFileSync(new URL("src/simulator/user-controls.js", root), "utf8");
   assert.match(html, /id="motionHud"/);
@@ -125,7 +124,7 @@ test("仿真器提供手柄状态与同场景动作 HUD", () => {
 
 
 test("Simulator 提供任意地形可用的双击目标控制", () => {
-  const html = readFileSync(new URL("simulator/index.html", root), "utf8");
+  const html = readFileSync(new URL("index.html", root), "utf8");
   const main = readFileSync(new URL("src/simulator/main.js", root), "utf8");
   const userControls = readFileSync(new URL("src/simulator/user-controls.js", root), "utf8");
   const walkTarget = readFileSync(new URL("src/simulator/walk-target.js", root), "utf8");
@@ -140,7 +139,7 @@ test("Simulator 提供任意地形可用的双击目标控制", () => {
 
 
 test("首次访问引导说明自动行走和手动接管", () => {
-  const html = readFileSync(new URL("simulator/index.html", root), "utf8");
+  const html = readFileSync(new URL("index.html", root), "utf8");
   const onboarding = readFileSync(new URL("src/simulator/onboarding.js", root), "utf8");
   assert.match(html, /上手 · 1 \/ 5/);
   assert.match(html, /guide-progress[^]*?<i><\/i><i><\/i><i><\/i><i><\/i><i><\/i>/);

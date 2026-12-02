@@ -14,7 +14,7 @@
  */
 
 import { TERRAIN_SLOT_COUNT } from "./config.js";
-import { airWalls, rampFaces, rampVertices, terrainBoxes, terrainState, footballBoards, footballBallSpawn, footballGoalGeoms, FOOTBALL, FOOTBALL_BALL_BIT } from "./terrain-model.js";
+import { airWalls, footballGoalGeoms, rampFaces, rampVertices, terrainBoxes, terrainState, footballBoards, footballBallSpawn, FOOTBALL, FOOTBALL_BALL_BIT } from "./terrain-model.js";
 
 /** 扫描 <default class="X"> 块（支持嵌套），返回 class → geom 默认属性。 */
 function readDefaultClasses(xml) {
@@ -112,26 +112,28 @@ export function stripVisualMeshes(xml) {
 }
 
 // 网面接触参数预设：stiff 为默认（已验证能把球留在门内），soft 用于对比实验。
-const NET_PRESETS = {
-  stiff: { friction: "1.6 0.02 0.02", solref: "0.02 1", solimp: "0.95 0.99 0.0005" },
-  soft: { friction: "0.9 0.02 0.02", solref: "0.05 1", solimp: "0.85 0.98 0.002" },
-  bouncy: { friction: "0.6 0.02 0.02", solref: "0.02 1", solimp: "0.9 0.95 0.001" },
-};
-function netContactPreset() {
-  if (typeof location === "undefined") return NET_PRESETS.stiff;
-  const name = new URLSearchParams(location.search).get("netmode");
-  return NET_PRESETS[name] || NET_PRESETS.stiff;
-}
-
-/** 球门碰撞开关：默认开启，?goalcol=0 可关掉用于对比测量。 */
-export function goalCollisionEnabled() {
-  if (typeof location === "undefined") return true;
-  return new URLSearchParams(location.search).get("goalcol") !== "0";
-}
-
 /** 把当前地形碰撞组件写入场景 MJCF（浏览器环境，使用 DOMParser）。 */
+// 求解器/接触选项覆盖（对照用）：?solver=elliptic 会把摩擦锥换成椭圆并开启 noslip，
+// 用来确认"脚步发飘"到底是资产/策略问题还是接触模型差异。默认不动（MuJoCo 默认 pyramidal）。
+function applySolverOverride(document) {
+  if (typeof location === "undefined") return;
+  const solver = new URLSearchParams(location.search).get("solver");
+  if (!solver) return;
+  let option = document.querySelector("option");
+  if (!option) {
+    option = document.createElement("option");
+    document.documentElement.insertBefore(option, document.documentElement.firstChild);
+  }
+  if (solver === "elliptic") {
+    option.setAttribute("cone", "elliptic");
+    option.setAttribute("impratio", option.getAttribute("impratio") || "10");
+    option.setAttribute("noslip_iterations", option.getAttribute("noslip_iterations") || "8");
+  }
+}
+
 export function terrainXml(xml) {
   const document = new DOMParser().parseFromString(xml, "text/xml");
+  applySolverOverride(document);
   const worldbodies = document.querySelectorAll("worldbody");
   const worldbody = worldbodies[worldbodies.length - 1];
   // 保留一个明确的平地碰撞体，移除源场景中的重复平面。
@@ -197,32 +199,21 @@ export function terrainXml(xml) {
       geom.setAttribute("solref", "0.02 1");
       worldbody.append(geom);
     }
-    // 球门：14 个静态盒体（2 门 x 7）。门框走 bit0|BALL_BIT（人和球都挡），
-    // 球网只走 BALL_BIT（球被兜住，机器人不会卡在网里），并给更软的接触参数。
-    if (goalCollisionEnabled()) {
-      for (const goal of footballGoalGeoms()) {
-        const geom = document.createElement("geom");
-        geom.setAttribute("type", "box");
-        geom.setAttribute("pos", `${goal.x} ${goal.y} ${goal.z}`);
-        geom.setAttribute("size", `${goal.sx} ${goal.sy} ${goal.sz}`);
-        geom.setAttribute("rgba", "0 0 0 0");
-        if (goal.isNet) {
-          geom.setAttribute("contype", String(FOOTBALL_BALL_BIT));
-          geom.setAttribute("conaffinity", String(FOOTBALL_BALL_BIT));
-          const net = netContactPreset();
-          geom.setAttribute("friction", net.friction);
-          geom.setAttribute("solref", net.solref);
-          geom.setAttribute("solimp", net.solimp);
-          geom.setAttribute("condim", "4");
-        } else {
-          geom.setAttribute("contype", String(1 | FOOTBALL_BALL_BIT));
-          geom.setAttribute("conaffinity", String(1 | FOOTBALL_BALL_BIT));
-          geom.setAttribute("friction", "0.9 0.1 0.1");
-          geom.setAttribute("solref", "0.02 1");
-          geom.setAttribute("solimp", "0.9 0.95 0.001");
-        }
-        worldbody.append(geom);
-      }
+    // 球门：门柱/横梁走 bit0|BALL_BIT（人和球都挡），网面只走 BALL_BIT（只挡球）。
+    for (const goal of footballGoalGeoms()) {
+      const geom = document.createElement("geom");
+      geom.setAttribute("type", "box");
+      geom.setAttribute("pos", `${goal.x} ${goal.y} ${goal.z}`);
+      geom.setAttribute("size", `${goal.sx} ${goal.sy} ${goal.sz}`);
+      if (goal.quat) geom.setAttribute("quat", goal.quat.join(" "));
+      geom.setAttribute("rgba", "0 0 0 0");
+      const channels = goal.isNet ? FOOTBALL_BALL_BIT : (1 | FOOTBALL_BALL_BIT);
+      geom.setAttribute("contype", String(channels));
+      geom.setAttribute("conaffinity", String(channels));
+      geom.setAttribute("friction", "0.9 0.1 0.1");
+      geom.setAttribute("solref", "0.02 1");
+      geom.setAttribute("solimp", "0.9 0.95 0.001");
+      worldbody.append(geom);
     }
     // 足球：freejoint 动态刚体，可被机器人踢动；保留 bit0 以 resting 于地面。
     const ball = document.createElement("body");
@@ -236,12 +227,13 @@ export function terrainXml(xml) {
     geom.setAttribute("type", "sphere");
     geom.setAttribute("size", String(FOOTBALL.ballR));
     // 迷你球（r 0.06）：约 0.16 kg，比 1 号球再轻一档，小机器人踢得动。
-    geom.setAttribute("mass", "0.16");
+    // 这套参数是之前长期跑出来手感最好的一版，不要按参考场地改。
+    geom.setAttribute("mass", String(FOOTBALL.ballMass));
     geom.setAttribute("rgba", "0.95 0.95 0.95 1");
     geom.setAttribute("contype", String(1 | FOOTBALL_BALL_BIT));
     geom.setAttribute("conaffinity", String(1 | FOOTBALL_BALL_BIT));
-    geom.setAttribute("friction", "0.6 0.01 0.01");
-    geom.setAttribute("solref", "0.02 1");
+    geom.setAttribute("friction", FOOTBALL.ballFriction);
+    geom.setAttribute("solref", FOOTBALL.ballSolref);
     ball.append(geom);
     worldbody.append(ball);
   }

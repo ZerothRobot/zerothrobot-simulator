@@ -35,6 +35,8 @@ async function packRobot(directory) {
   const files = (await readdir(directory)).filter((name) => /\.xml$/i.test(name));
   if (files.length !== 1) throw new Error(`${directory} 下应恰有一个 MJCF，实际 ${files.length} 个`);
   const xml = await readFile(join(directory, files[0]), "utf8");
+  const meshDir = xml.match(/<compiler\b[^>]*\bmeshdir="([^"]+)"/)?.[1] || "";
+  const meshPrefix = meshDir === "." ? "" : meshDir;
   const meshFiles = [...xml.matchAll(/<mesh\b[^>]*\bfile="([^"]+)"[^>]*\/?>/g)].map((match) => ({
     name: match[0].match(/\bname="([^"]+)"/)?.[1] ?? match[1].replace(/\.[^.]+$/, ""),
     file: match[1],
@@ -45,14 +47,14 @@ async function packRobot(directory) {
   let triangles = 0;
   let unique = 0;
   for (const { name, file } of meshFiles) {
-    const bytes = new Uint8Array(await readFile(join(directory, file)));
+    const bytes = new Uint8Array(await readFile(join(directory, meshPrefix, file)));
     const { count, positions } = readStl(bytes);
     const indexed = indexMesh(positions, count);
     triangles += count;
     unique += indexed.unique;
     meshes.push({ name, vertices: indexed.vertices, indices: indexed.indices });
   }
-  return { meshes, triangles, unique, sourceFiles: meshFiles.map(({ file }) => join(directory, file)) };
+  return { meshes, triangles, unique, sourceFiles: meshFiles.map(({ file }) => join(directory, meshPrefix, file)) };
 }
 
 for (const entry of await readdir(join(root, "public/robot"), { withFileTypes: true })) {

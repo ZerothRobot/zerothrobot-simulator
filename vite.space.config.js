@@ -9,7 +9,7 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: {
-        simulator: "simulator/index.html",
+        simulator: "index.html",
       },
     },
   },

@@ -5,12 +5,43 @@
  *    仿真状态与 Three.js 场景通过上下文读取器和回调访问。
  */
 
+import { describeGamepad, gamepadKey, pickGamepad, platformSignature, readStick, stickLayout } from "./gamepad.js";
 import { walkingCommand } from "./walk-target.js";
 import { supportsPointNavigation } from "./policy-selection.js";
 
-export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getContext, setNotice, startSimulation, updatePointer, raycaster, view, robot, walkTargetMarker, terrainVisual }) {
+export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getContext, setNotice, startSimulation, updatePointer, raycaster, view, robot, walkTargetMarker, terrainVisual, onGamepadActivity = null }) {
   const controllerState = { commandSpeed: [1, 1, 1], keyboardKeys: new Set(), joystick: { left: { x: 0, y: 0 }, right: { x: 0, y: 0 } } };
   let gamepadConnected = false, walkTarget = null;
+  // 手柄识别状态（Chrome 只有在页面加载后"按过手柄键"才会暴露 gamepad；
+  // Xbox 接收器休眠/重连时条目会短暂变 null，所以掉线要防抖，不能一帧没读到就当作断开）
+  const GAMEPAD_LOST_GRACE_MS = 1200;
+  const GAMEPAD_ID_HINT = /xbox|xinput|045e|microsoft|wireless controller/i;
+  let lastGamepadKey = null;
+  let gamepadMissingSince = 0;
+  let lastGamepadSnapshot = null;
+  let gamepadLabel = null;
+  // 页面隐藏时渲染循环会停（rAF 不再回调），而手柄轮询原来挂在渲染循环上，
+  // 于是后台几分钟不调 getGamepads()，浏览器可能把设备从列表里摘掉——回来就得插拔接收器。
+  // 这里在隐藏期间用独立定时器维持轮询，可见时仍由渲染循环驱动（避免重复）。
+  const HIDDEN_POLL_MS = 500;
+  let hiddenPoller = null;
+  // 轴位只在设备首次出现时判定一次（静止态最可靠），之后沿用，避免用户正推摇杆时改判
+  let gamepadActing = false;
+  let resolvedLayout = null;
+  let resolvedLayoutKey = null;
+  // 手动覆盖：URL ?gamepad=standard|directinput，或控制台 window.simulatorGamepadLayout = "standard"
+  function layoutOverride() {
+    try {
+      const fromWindow = globalThis.simulatorGamepadLayout;
+      if (fromWindow === "standard" || fromWindow === "directinput") return fromWindow;
+    } catch { /* 忽略 */ }
+    if (typeof location === "undefined") return null;
+    const value = new URLSearchParams(location.search).get("gamepad");
+    return value === "standard" || value === "directinput" ? value : null;
+  }
+  let pollCount = 0;
+  let lastPollAt = 0;
+  let hiddenSince = null;
   const simulation = new Proxy({}, { get: (_, key) => getContext().simulation[key], set: (_, key, value) => { getContext().simulation[key] = value; return true; } });
   const activePolicy = new Proxy({}, { get: (_, key) => getContext().activePolicy?.[key] });
   const data = new Proxy({}, { get: (_, key) => getContext().data?.[key] });
@@ -25,7 +56,11 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
     });
     const keyboardActive = controllerState.keyboardKeys.size > 0;
     const joystickActive = Math.abs(controllerState.joystick.left.x) > .001 || Math.abs(controllerState.joystick.left.y) > .001 || Math.abs(controllerState.joystick.right.x) > .001;
-    $("controlSource").textContent = keyboardActive ? "键盘 · 满幅" : gamepadConnected ? "Xbox · 已连接" : joystickActive ? "虚拟摇杆 · 线性" : "待命";
+    $("controlSource").textContent = keyboardActive
+      ? "键盘 · 满幅"
+      : gamepadConnected
+        ? `${gamepadLabel || "手柄"} · ${gamepadActing ? "摇杆中" : "已连接"}`
+        : joystickActive ? "虚拟摇杆 · 线性" : "待命";
     syncJoystickVisuals();
     $("leftJoystickValue").textContent = `vx ${vx.toFixed(2)} · vy ${vy.toFixed(2)}`;
     $("rightJoystickValue").textContent = `ω ${yaw.toFixed(2)}`;
@@ -78,24 +113,89 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
     return -controllerState.joystick.right.x;
   }
 
-  function pollGamepad() {
-    const pad = (navigator.getGamepads?.() || []).find((item) => item?.connected && item.mapping === "standard");
-    const connected = Boolean(pad);
-    if (!connected) {
-      if (gamepadConnected) {
+  function pollGamepad({ silent = false } = {}) {
+    pollCount += 1;
+    lastPollAt = performance.now();
+    const pad = pickGamepad(navigator.getGamepads?.() || [], lastGamepadKey, GAMEPAD_ID_HINT);
+    const now = performance.now();
+    if (!pad) {
+      if (!gamepadMissingSince) gamepadMissingSince = now;
+      // 掉线宽限：短于一秒的空档（接收器休眠、重连握手）继续沿用上一帧输入
+      if (gamepadConnected && now - gamepadMissingSince > GAMEPAD_LOST_GRACE_MS) {
         gamepadConnected = false;
+        gamepadActing = false;
         controllerState.joystick.left.x = controllerState.joystick.left.y = 0;
         controllerState.joystick.right.x = 0;
         recomputeCommand();
+        if (!silent && !document.hidden) setNotice("手柄已断开，指令已归零。");
       }
       return;
     }
-    gamepadConnected = true;
-    const axis = (index) => Math.abs(pad.axes[index] || 0) < .14 ? 0 : pad.axes[index];
-    controllerState.joystick.left.x = axis(0);
-    controllerState.joystick.left.y = axis(1);
-    controllerState.joystick.right.x = axis(2);
+    gamepadMissingSince = 0;
+    const key = gamepadKey(pad);
+    if (key !== lastGamepadKey) {
+      lastGamepadKey = key;
+      lastGamepadSnapshot = { id: pad.id, mapping: pad.mapping, index: pad.index, axes: pad.axes.length };
+    }
+    if (!gamepadConnected) {
+      gamepadConnected = true;
+      const platform = platformSignature();
+      if (!silent && !document.hidden) {
+        setNotice(`${gamepadLabel || "手柄"}已连接（${platform.os} · ${platform.browser}）：左摇杆移动，右摇杆转身。`);
+      }
+    }
+    // 按平台/映射推断轴位：DirectInput 手柄的扳机是轴 2，不能当右摇杆用
+    if (key !== resolvedLayoutKey || !resolvedLayout) {
+      resolvedLayout = stickLayout(pad, layoutOverride());
+      resolvedLayoutKey = key;
+    }
+    const layout = resolvedLayout;
+    controllerState.joystick.left.x = readStick(pad, layout.leftX, layout.deadZone);
+    controllerState.joystick.left.y = readStick(pad, layout.leftY, layout.deadZone);
+    controllerState.joystick.right.x = readStick(pad, layout.rightX, layout.deadZone);
+    gamepadLabel = describeGamepad(pad);
+    // 手柄是否正在给输入：摇杆出死区或任意键按下。只在状态翻转时上报，
+    // 避免每帧都去重算画质档；上报后 OSD 的「输入」才会切换成「手柄」。
+    const acting = Math.abs(controllerState.joystick.left.x) > .02
+      || Math.abs(controllerState.joystick.left.y) > .02
+      || Math.abs(controllerState.joystick.right.x) > .02
+      || (pad.buttons || []).some((button) => button?.pressed);
+    if (acting !== gamepadActing) {
+      gamepadActing = acting;
+      if (acting) onGamepadActivity?.();
+    }
     recomputeCommand();
+  }
+
+  // 调试用：把浏览器实际看到的手柄暴露出来（id / mapping / 摇杆值）
+  function gamepadInfo() {
+    const pad = pickGamepad(navigator.getGamepads?.() || [], lastGamepadKey, GAMEPAD_ID_HINT);
+    return {
+      connected: gamepadConnected,
+      lastKey: lastGamepadKey,
+      lastPad: lastGamepadSnapshot,
+      exposed: (navigator.getGamepads?.() || []).filter(Boolean).length,
+      polling: {
+        count: pollCount,
+        lastPollAgeMs: lastPollAt ? Math.round(performance.now() - lastPollAt) : null,
+        hiddenPolling: Boolean(hiddenPoller),
+        hiddenForMs: hiddenSince ? Math.round(performance.now() - hiddenSince) : null,
+        documentHidden: document.hidden,
+      },
+      label: gamepadLabel,
+      acting: gamepadActing,
+      platform: platformSignature(),
+      layout: pad ? (resolvedLayout || stickLayout(pad, layoutOverride())) : null,
+      layoutOverride: layoutOverride(),
+      pad: pad ? {
+        index: pad.index,
+        id: pad.id,
+        mapping: pad.mapping,
+        axes: Array.from(pad.axes || []).map((value) => Number(value.toFixed(3))),
+        buttons: pad.buttons?.length ?? 0,
+        buttonsPressed: Array.from(pad.buttons || []).map((button, i) => (button.pressed ? i : null)).filter((i) => i !== null),
+      } : null,
+    };
   }
 
   function hasManualWalkInput() {
@@ -146,7 +246,7 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
     // 先判策略：动作跟踪模式下没有速度指令，限幅滑块也是禁用态，
     // 这时再报"把限幅调大"就是让人去做一件做不到的事。
     if (!canUsePointNavigation()) {
-      setNotice(`当前是「全身动作跟踪」，不接受点击导航。先在顶部换成「平地行走」。${tail()}`, true);
+      setNotice(`当前是「全身动作跟踪」，不接受点击导航。先在顶部换成「速度跟踪」。${tail()}`, true);
       return;
     }
     // vx 限幅为 0 时前进指令恒为 0，设了目标也只会原地转圈，直接说清楚。
@@ -335,8 +435,43 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
     });
   }
 
-  window.addEventListener("gamepadconnected", () => { gamepadConnected = true; recomputeCommand(); setNotice("Xbox 手柄已连接：左摇杆移动，右摇杆转身。"); });
-  window.addEventListener("gamepaddisconnected", () => { gamepadConnected = false; resetJoysticks(); recomputeCommand(); setNotice("手柄断开了，指令已归零。"); });
+  // 后台保活：页面隐藏时用独立定时器继续调 getGamepads()，让浏览器不把手柄丢掉
+  function startHiddenPolling() {
+    if (hiddenPoller) return;
+    hiddenSince = performance.now();
+    hiddenPoller = setInterval(() => pollGamepad({ silent: true }), HIDDEN_POLL_MS);
+  }
+
+  function stopHiddenPolling() {
+    if (!hiddenPoller) return;
+    clearInterval(hiddenPoller);
+    hiddenPoller = null;
+    hiddenSince = null;
+  }
+
+  // 回到前台：立刻重扫一次，并把掉线防抖计时清零——
+  // 否则后台那几分钟会被当成"已经断开很久"，一回来就先闪一条断开提示。
+  function rescanOnReturn() {
+    stopHiddenPolling();
+    gamepadMissingSince = 0;
+    pollGamepad();
+  }
+
+  // 事件只当"立刻轮询一次"的触发器：状态判定统一交给 pollGamepad 的防抖逻辑，
+  // 否则 Chrome 偶发的 connected/disconnected 抖动会让手柄时有时无。
+  // 生产构建也暴露：用户自己就能在控制台打印手柄状态，方便反馈
+  try {
+    globalThis.simulatorGamepadInfo = () => gamepadInfo();
+  } catch { /* 非浏览器环境忽略 */ }
+
+  window.addEventListener("gamepadconnected", () => { gamepadMissingSince = 0; pollGamepad(); });
+  window.addEventListener("gamepaddisconnected", () => { pollGamepad(); });
+  window.addEventListener("focus", rescanOnReturn);
+  window.addEventListener("pageshow", rescanOnReturn);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) startHiddenPolling();
+    else rescanOnReturn();
+  });
 
   [["commandSpeedVx", 0], ["commandSpeedVy", 1], ["commandSpeedYaw", 2]].forEach(([id, index]) => {
     $(id).oninput = (event) => {
@@ -347,7 +482,7 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
     $(id).addEventListener("pointerup", (event) => event.currentTarget.blur());
   });
     return {
-      configureCommandControls, pollGamepad, recomputeCommand, resetJoysticks, clearWalkTarget, setWalkTarget,
+      configureCommandControls, pollGamepad, gamepadInfo, recomputeCommand, resetJoysticks, clearWalkTarget, setWalkTarget,
       get walkTarget() { return walkTarget; },
       controllerState,
       install() { installJoystick("leftJoystick", "left"); installJoystick("rightJoystick", "right"); installKeyboardControl(); },

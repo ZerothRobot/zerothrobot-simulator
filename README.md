@@ -1,136 +1,149 @@
----
-title: ZerothRobot-simulator
-emoji: 🤖
-colorFrom: blue
-colorTo: indigo
-sdk: static
-app_build_command: npm run build:space
-app_file: dist-space/index.html
-pinned: false
-short_description: A browser-based simulator for the ZerothRobot
+# ZerothRobot Simulator
+
+浏览器内运行的机器人仿真器：MuJoCo 编译成 WASM 在页面里跑真实物理，ONNX Runtime Web 直接执行训练好的策略，Three.js 渲染机器人、地形与足球场。不需要后端，打开网页就能换机器人、换策略、遥控行走或按参考动作整段跟踪。
+
+> **仓库范围**：这里只保留仿真器。官网首页、文档站与其它站点页面已由其他团队维护，本仓库不再包含。
+
 ---
 
-# Origo 官网前端
-
-## 启动方式
-
-在 `origo-web/` 根目录运行：
+## 快速开始
 
 ```bash
 npm install
-npm run dev
+npm run dev          # http://127.0.0.1:5173/ （默认端口，可用 --port 指定）
 ```
 
-## 项目目标
+首次运行会先跑 `assets:compress`：把 STL 打包成 `meshes.bin.gz`、把策略与动作资产压缩成 `.gz`。所以第一次 `dev` / `build` / `test` 会慢几十秒，之后命中缓存就很快。
 
-`origo-web/` 提供 Origo 静态网站首页、项目文档和浏览器 Simulator，使用 Vite 构建。首页与文档页使用轻量模板渲染，Simulator 在浏览器内运行 MuJoCo WASM 与 ONNX 策略。
-
-## 页面与模块
-
-| 模块 | 文件 | 职责 |
-|---|---|---|
-| 首页入口 | `index.html` | 首页元信息、品牌资源、结构化数据与脚本入口 |
-| 首页状态与交互 | `src/main.js` | 语言状态、导航、菜单、内容渐入与三维查看器生命周期 |
-| 首页文案 | `src/content/home.js` | 中英文文案 |
-| 首页模板 | `src/home/page.js` | 页面结构、区段与文档入口链接 |
-| 首页样式 | `src/style.css` | 布局、响应式、动效与可访问性样式 |
-| 文档入口 | `docs.html` | 交互式文档页元信息与脚本入口 |
-| 文档数据 | `src/docs/{zh,en}/` | 按语言和分类组织的 Markdown 与 Front Matter |
-| 文档加载 | `src/docs/loader.js`、`src/docs/index.js` | 路径解析、Front Matter、Markdown 渲染、排序与锚点 |
-| 文档页面 | `src/docs.js`、`src/docs.css` | hash 路由、语言切换、侧栏、目录与正文样式 |
-| 静态文档生成 | `scripts/prerender-docs.mjs` | 构建时为每篇文章生成可索引的 HTML |
-| Simulator | `simulator/index.html`、`src/simulator/main.js`、`src/simulator/style.css` | 浏览器内机器人策略仿真、场景预设、机器人配色与监测 |
-| Simulator 调度 | `src/simulator/fixed-step-loop.js` | 单调时钟、固定周期策略步进及异步任务生命周期 |
-| Simulator 配置与场景 | `src/simulator/config.js`、`src/simulator/scene.js` | 机器人/策略配置、Three.js 场景与相机 |
-| Simulator 资产与地形 | `src/simulator/robot-assets.js`、`src/simulator/terrain-model.js` | MJCF/网格加载、地形几何与碰撞盒生成 |
-| 旧地址 | `playground/index.html` | `/playground/` 跳转到 `/simulator/` |
-| 构建配置 | `vite.config.js` | 多页面入口、`BASE_URL`、manifest |
-| 压缩资源 | `scripts/compress-assets.mjs` | 生成 STL 与 WASM 的 gzip 副本 |
-| 构建清理 | `scripts/prune-build.mjs` | 删除运行时不再使用的原始 WASM |
-
-## 文档系统
-
-- 正文按语言与分类存放于 `src/docs/{zh,en}/`；中英文使用相同的分类前序号、文章前序号和 slug。
-- `src/docs/index.js` 通过 `import.meta.glob` 读取 Markdown，解析逻辑位于 `src/docs/loader.js`，可在 Node 中测试。
-- 文章顺序先按分类前序号、再按分类内文章前序号排列；中文文章作为导航基准。
-- 二级标题使用 `## 标题 {#anchor}` 指定锚点；未指定时自动生成，重复标题会追加序号。
-- 交互式文档地址为 `/docs.html?lang=zh#training`，支持 `#文章/标题` 深链；语言写入 `?lang=` 并同步到 `localStorage` 的 `origo-language`。
-- 构建时为每篇文章生成 `/docs/{zh,en}/{slug}/` 静态页，包含标题、描述、canonical、hreflang、Open Graph 与 `TechArticle` 结构化数据。静态页是搜索引擎收录的入口，页面中的“交互式文档”链接返回 `/docs.html`。
-- 首页在生产构建中直接链接静态文档页；开发环境链接交互式文档页。
-- 新增文章无需修改加载器或页面代码；详细约定见 `dev/design/documentation-structure.md`。
-
-## 三维与策略资产
-
-- 首页使用 Origo MJCF `public/robot/origo/origo.xml` 与 STL 网格构建三维模型，支持拖动旋转、右键平移和命中模型后的滚轮缩放。
-- 首页查看器在页面隐藏或离开视口时暂停渲染，指针命中检测按 40 ms 节流；模型数据在语言切换后复用。
-- Simulator 使用独立的 MuJoCo WASM、Three.js、ONNX Runtime、按机器人分目录的 MJCF、STL 与 ONNX 策略资源，保持独立的相机与仿真状态。
-- 渲染网格不逐件下载 STL：`scripts/pack-meshes.mjs` 把 MJCF 引用的网格打包成单个索引化 `meshes.bin`（OMSH v2：顶点 int16 量化 + meshopt 编码、索引逐位无损、丢法线），浏览器端用 `meshoptimizer/decoder`（7.8 KB）解码反量化后由 `flatShading` 重算面法线。交给 MuJoCo 的 MJCF 会剔除纯视觉 geom（`src/simulator/physics-xml.js`），因此物理只保留仍被碰撞 geom 引用的 STL，量化不影响物理。三款机器人网格传输体积相对原始 STL 下降 75%~82%（顶点最大误差 0.003 mm），且已验证质量与惯量完全不变；设计与数据见 `dev/design/simulator-mesh-pack-design.md`。
-- M1-EDU 模型由 `scripts/prepare-m1-edu-assets.py` 从 `mini1.urdf` 转换，部署场景位于 `public/robot/m1_edu/`，速度策略及维度摘要位于 `public/policies/m1_edu/velocity/`；Bridge（Mini3 v0.3.1）使用 `public/robot/bridge/bridge.xml` 与 21 关节网格，Cuboi 策略及维度摘要位于 `public/policies/bridge/tracking/`。
-- Simulator 支持先选择机器人、再选择策略；当前可运行机器人包括 M1-EDU、Bridge 与 Origo。M1-EDU 使用 18 自由度速度策略；Bridge 使用 21 自由度 Cuboi 全身动作跟踪策略，观测为 10 帧 × 69 维、参考目标为 10 帧 × 52 维；Origo 支持 AMP 行走与 SuperMimic 全身动作跟踪；SuperMimic 页面提供行走、舞蹈、跳跃、跌倒起身四段重定向样例，以实体跟踪叠加半透明参考虚影对照重定向数据。
-- Bridge 策略按 `zeroth-robot-contracts` 的 Robot Policy ONNX 契约接入，契约包为 `supermimic-cuboi-mini3-seed0`（contract 1.0）。`tests/mini3-contract.test.mjs` 使用包内 golden 向量校验观测装配、重置语义与 `default_position + 0.25 × raw_action` 输出；向量由 `scripts/export-mini3-fixtures.py` 导出，约定与边界见 `dev/design/simulator-mini3-contract-adaptation.md`。
-- SuperMimic 浏览器策略由 `origo-supermimic/logs/origo_main/ckpt_012000.pt` 导出；样例来自 `origo-supermimic/results/origo_traj_12000.npz`，每段包含约 12 秒、50 Hz 的根位姿和 21 关节轨迹。源仓库将 LAFAN1 数据许可标注为 CC BY-NC-ND 4.0。
-- Simulator 的策略与物理计算由独立定时调度器驱动：Origo 每 20 ms 推理一次，每次执行 4 个 5 ms 物理步；截止时间按单调时钟和整数步编号计算，延迟后保留待执行步。`requestAnimationFrame` 仅负责画面显示；手柄采样与目标行走指令按策略周期更新。页面隐藏时暂停，恢复及重置时重新计时；各客户端独立运行，不提供跨端状态同步。
-- Simulator 单线程加载 ONNX Runtime，不要求 cross-origin isolation 响应头；浏览器需要 WebGL、WebAssembly 与 `DecompressionStream`。
-
-## 压缩资源
-
-`npm run assets:compress` 为 `public/robot/<robot>/*.{STL,obj}`、`public/policies/<robot>/<task>/*.onnx` 与 MuJoCo、ONNX Runtime WASM 生成同名 `.gz` 文件：
-
-- 网格由 `src/shared/binary.js` 下载后在浏览器内解压；`fetchBinary` 在压缩文件不可用时回退到原始文件。
-- WASM 解压后通过 Blob URL 交给 MuJoCo 与 ONNX Runtime；`scripts/prune-build.mjs` 在构建后删除原始 WASM、未压缩网格包与未压缩 SuperMimic 策略，避免重复分发。
-- `.gz` 文件与 `meshes.bin` 位于 `.gitignore`，由 `predev`、`prebuild` 与 `pretest` 自动生成。独立轨迹包 `public/motions/origo/tracking/origo-supermimic-samples.json.gz` 已按 50 Hz 数据打包。
-
-## 语言与可访问性
-
-- 语言选择保存在 `localStorage` 的 `origo-language`；文档语言也可通过 `?lang=` 指定。
-- 首页与文档页提供跳过导航链接、可见焦点样式、`aria-current`、移动菜单 `inert` 状态和 Escape 关闭。
-- 移动端首屏画布使用 `touch-action: pan-y`，纵向滑动用于页面滚动，横向拖动用于旋转模型。
-- 文档标题和首页区段设置了 `scroll-margin-top`，避免固定头部遮挡锚点。
-- 系统启用减少动态效果时，内容直接显示，旋转与过渡动画关闭。
-
-## 命令
-
-在 `origo-web/` 目录运行：
-
-| 命令 | 说明 |
+| 命令 | 作用 |
 |---|---|
-| `npm install` | 安装依赖 |
-| `npm run dev` | 生成压缩资源并启动开发服务器 |
-| `npm run build` | 生成压缩资源、构建完整多页面站点、清理原始 WASM 并生成静态文档 |
-| `npm run build:space` | 仅构建 Simulator 及其运行资源到 `dist-space/` |
-| `npm run preview` | 预览完整站点 `dist/` |
-| `npm test` | 运行配置校验、生命周期、文档加载器、资源与构建产物测试 |
-| `npm run test:quantization` | SuperMimic int8 与 fp32 闭环行为等价性回归（较重，独立于 `npm test`） |
-| `npm run check` | 构建完整网站与 Space 产物后运行全部测试 |
-| `npm run assets:compress` | 生成 STL、ONNX 与 WASM 的 gzip 副本 |
+| `npm run dev` | 开发服务器（HMR） |
+| `npm run build` | 构建单页站点到 `dist/`，并裁剪运行时不读取的原始资源 |
+| `npm run build:space` | 构建 Hugging Face Space 专用产物到 `dist-space/` |
+| `npm test` | 全部测试（Node 原生 test runner） |
+| `npm run check` | build + build:space + test 一套跑完 |
+| `npm run assets:compress` | 只重建网格包与 `.gz` 资产 |
 
-## 部署
+页面入口就是仓库根目录的 `index.html`，开发与构建都是单页。
 
-- Hugging Face Space 使用 `app_build_command: npm run build:space`，将 `dist-space/index.html` 作为根页面；独立构建仅输出 Simulator、机器人模型、策略、动作样例、WASM、品牌资源与页面依赖。
-- `npm run build` 继续在 `dist/` 生成完整网站、文档和 Simulator，GitHub 源码仓库保留全部页面及文档内容。
-- Space 构建面向域名根路径。完整网站部署到子路径时使用 `BASE_URL`：
+---
 
-```bash
-BASE_URL=/origo-web/ npm run build
+## 能做什么
+
+- **三台机器人**：M1-EDU（18 自由度，默认）、Bridge / Mini3（21 自由度）、Roborigo（21 自由度）
+- **多种策略**：速度跟踪（速度指令）、全身动作跟踪（SuperMimic 参考动作回放与跟踪）
+- **六个场景预设**：足球场、平地训练场、坡道、阶梯阵、随机方块、综合障碍（对齐训练课程 L8 的组合赛道）
+- **足球场可玩**：拖动足球、踢进球门自动计分并整场复位
+- **六套内置配色**：赤金 / 暖砂 / 蓝白 / 瓷白 / 曜黑 / 海蓝，缩略图随机器人变化
+- **多种输入**：WASD + QE、虚拟摇杆、Xbox 手柄、双击/长按地面导航、拖动球/机器人
+- **遥测**：推理与物理耗时、实际速度、姿态角曲线、里程
+- **跨平台手柄**：Windows / macOS / Linux 上的 Xbox 手柄（XInput）与常见第三方手柄，详见下节
+
+### 手柄（跨平台）
+
+- 浏览器侧的约束：**页面加载后需要有一次手柄输入**，`navigator.getGamepads()` 才会返回设备；在此之前页面看不到手柄，属浏览器策略
+- 轮询跟着渲染循环走，暂停、切走标签页、切回来都持续进行，插拔接收器后设备可被重新识别
+- 识别不依赖 `mapping === "standard"`：空映射的接收器、第三方 XInput 封装、index 重新编号、只有两个轴的设备都能接上
+- 摇杆轴位按设备推断：`mapping` 为 standard 时用 `0/1/2`；DirectInput 风格（轴 2 静止贴 −1）认为扳机占了轴 2，右摇杆取轴 3；macOS Safari 常见的空映射 4 轴设备仍用 `0/1/2`。可用 `?gamepad=standard|directinput` 或 `window.simulatorGamepadLayout` 覆盖
+- 掉线有 1.2 s 宽限，接收器休眠造成的短暂空档不会立刻把指令清零
+- 状态栏的「输入模式」区分「已连接 / 摇杆中」；左下角「输入」显示最近一次使用的输入来源
+- 排查用：控制台执行 `simulatorGamepadInfo()`（所有构建可用）或 `__simulatorDebug.gamepadInfo()`（仅开发），输出设备 id、mapping、轴值、推断出的轴位、平台签名与轮询计数
+
+---
+
+## 技术要点
+
+### 物理与控制回路
+
+- MuJoCo 在运行时由 MJCF 编译（`physics-xml.js` 先把只用于渲染的 mesh geom 剥掉，物理侧不读 STL）
+- 策略周期 50 Hz，每个策略步由 10 个 2 ms 物理子步组成（Roborigo 旧策略是 4 个子步）
+- 关节驱动是力矩 PD：`τ = kp·(defaultPose + action·actionScale − q) − kd·dq`，逐关节按 `effort` 截断
+- 部署工况按对方文档复现：IMU 20 ms 延迟（1 拍）、电机 8 ms 延迟（4 个物理子步），Bridge 踝关节另有 25 N·m 力矩上限
+- 页面隐藏时暂停物理与推理（省 CPU/GPU），回到页面自动继续；渲染循环与手柄轮询不受暂停影响
+
+### 策略与量化
+
+| 策略 | 机器人 | 观测 | 模型 |
+|---|---|---|---|
+| 速度跟踪 | Roborigo / Bridge / M1-EDU | 各自的速度指令拼帧 | fp32 小模型（1–2 MB） |
+| 全身动作跟踪 | Roborigo | 10 帧观测 + 10 帧未来目标 | SuperMimic int8（8.0 MB，fp32 31.7 MB） |
+| 全身动作跟踪（四动作） | Bridge | `obs_hist[1,690]` + 5 路参考张量 | int8 动态量化（8.2 MB，fp32 30.8 MB） |
+
+四动作模型（蒙古舞 / 霹雳舞 / 后空翻 / 团身后空翻）实测 int8 与 fp32 的闭环差异：倾角峰值差 ≤ 1.3°，落地高度一致，推理快约 1.7 倍；模型层误差 rms 0.009–0.013 rad、峰值 0.068–0.143 rad。量化脚本用 `per_channel=True`，关掉会退化到 rms 0.025 / 峰值 0.29 rad。
+
+### 足球场景
+
+- 场地 5 × 3.75 m，标线用 4:3 贴图（不受拉伸影响），围挡只挡球、机器人可穿过
+- 球门按小场足球比例：门内 1.08 × 0.75 m、进深 0.35 m、柱半径 0.0089 m；形制是标准式（前立柱 + 横梁 + 斜撑到后底 + 地面侧梁 + 后底梁，顶部斜网 + 两侧三角网）
+- 球：r 0.06 m、0.16 kg、`friction 0.6 0.01 0.01`、`solref 0.02 1`（MuJoCo 默认 `condim=3`，只吃滑动摩擦）
+- 交互：按住球拖动可换位置；球心越过端线且低于横梁即得分，比分 +1 并整场复位；`FOOTBALL.ballRollResist` 可开滚动阻力（0 = 关，实测 1.0 时 2 m/s 滚 1.41 m 停）
+
+### 外观系统
+
+六套配色由规则表驱动（`appearance-rules.js`）：按零件分组上色、图案贴片、缩略图管线（`appearance-paint.js`），缩略图随机器人切换，构建 Space 时只带被引用的预览图。
+
+---
+
+## 代码结构
+
+```
+index.html                 单页入口（HTML 骨架 + HUD/底栏结构）
+src/
+  simulator/
+    main.js                引导装配：加载资产、建模型、渲染循环、事件、调试钩子
+    config.js              机器人 / 策略 / 动作 / 外观目录（唯一配置源头）
+    policy-runtime.js      观测拼装、动作下发、PD、时延与踝力矩限幅
+    policy-selection.js    按机器人过滤可见策略
+    physics-xml.js         MJCF 生成：剥视觉 geom、写地形与足球碰撞
+    terrain-model.js       场地参数与碰撞体（含足球场尺寸常量）
+    robot-assets.js        机器人网格与场景编译
+    mesh-pack.js           OMSH v2 网格包读写（int16 + meshopt）
+    supermimic.js          参考动作跟踪（观测/目标拼装）
+    bridge-walk.js         Bridge 速度跟踪策略
+    bridge-motion.js       Bridge 四动作：动作解析、四元数归一化、参考窗口
+    bridge.js / m1-edu.js  各自机器人的默认姿态与增益
+    scene.js               Three.js 场景、光照、阴影、画质档位
+    appearance-*.js        配色规则与缩略图绘制
+    user-controls.js       键盘 / 摇杆 / 手柄 / 拖拽
+    gamepad.js             手柄选择、摇杆轴位推断、设备名与平台签名
+    walk-target.js         双击导航落点
+    camera-follow.js       相机跟随
+    fpv-camera.js          第一人称视角
+    telemetry.js           遥测曲线与读数
+    onboarding.js          首次引导（6 步）
+    quality.js             画质分档
+    fixed-step-loop.js     固定步长循环
+    simulation-lifecycle.js 启停、页面可见性暂停、复位
+    errors.js              错误与提示
+  shared/                  资产缓存、二进制取回、MJCF 工具、本地存储
+public/                    机器人网格、策略、动作、贴图、字体、品牌图
+scripts/                   资产打包、量化、产物整理、账号侧导出工具
+tests/                     Node 原生测试
 ```
 
-- 生成 sitemap 的绝对地址需要设置站点源地址（不要包含部署子路径，子路径由 `BASE_URL` 提供）；未设置时仍生成静态文档，但不生成 sitemap：
+`__simulatorDebug`（仅开发）暴露了 `startRun / stopRun / setDelay / setEffortScale / setTerrain / setCamera / probeOnnx / policyState / gamepadInfo / ball / kickBall / ballSpeed / ghostInfo` 等钩子，脚本化验证与取证都靠它。`simulatorGamepadInfo()` 在生产构建里同样可用。
 
-```bash
-SITE_URL=https://example.com BASE_URL=/origo-web/ npm run build
-```
-
-- 建议静态托管为带内容哈希的 `assets/` 设置长期缓存；`public/robot/`、`public/policies/` 与 `public/wasm/` 的文件名不含哈希，更新后应刷新缓存或使用版本目录。
-- `/docs.html` 标记为 `noindex`，可索引内容由 `/docs/{lang}/{slug}/` 静态页提供。
+---
 
 ## 测试
 
-- `tests/docs-loader.test.mjs`：Front Matter、路径、排序、锚点去重和字段校验。
-- `tests/simulator-assets.test.mjs`：Simulator、品牌与压缩资源存在性。
-- `tests/space-build.test.mjs`：Space 单页产物与运行资源清单。
-- `tests/simulation-lifecycle.test.mjs`：生命周期启动条件、状态同步与页面隐藏暂停。
-- `tests/build-output.test.mjs`：多页面产物、静态文档、canonical/hreflang 与 WASM 分块；`dist/` 不存在时跳过。
-- `tests/mesh-pack.test.mjs`、`tests/mesh-codec.test.mjs`：网格包索引无损、int16 量化精度界、pack/parse 往返与物理 MJCF 剥离。
-- `tests/quantization/supermimic-quantization.test.mjs`：完整 MuJoCo 闭环对比 int8 与 fp32，断言无意外摔倒、跟踪同量级、分歧有界；经 `npm run test:quantization` 独立运行。
-- `.github/workflows/web.yml` 在推送与拉取请求中执行 `npm ci`、`npm run build`、`npm run build:space` 与 `npm test`。
-- `scripts/browser-check.mjs` 为手动浏览器检查脚本，使用 Chrome DevTools Protocol 验证首页、文档深链、移动端菜单与 Simulator 启动；脚本依赖本机 Chrome，不参与 `npm test`。
+```bash
+npm test
+```
+
+覆盖：MJCF 与契约一致性、策略选择、四元数与动作窗口、固定步长回路、网格包编解码、外观规则与缩略图、资产清单、Space 产物结构、构建产物等（用例数随迭代变化，以 `npm test` 输出为准）。`scripts/verify-policy-package.py` 另有一套针对策略包的 Python 校验（契约↔MJCF 对齐、fp32/int8 golden、资产哈希）。
+
+---
+
+## 部署
+
+- **Hugging Face Space**：`npm run build:space` 后把 `dist-space/` 上传到 `ZerothRobot/ZerothRobot-simulator`（static SDK，只带运行所需资源与 `README.md` 的 YAML 头）
+- **GitHub Pages / 静态托管**：`npm run build`，`dist/` 直接可服务；`BASE_URL=/子路径/` 可改 basename
+
+---
+
+## 约定
+
+- 提交信息跟随 conventional commits（`feat/fix/chore/test/docs` + 范围）
+- 资产改动（策略、动作、网格）要连 `docs/`（本地维护，不入库）里的契约说明一起更新
+- 只在 `src/simulator` 与 `public` 里加仿真器相关代码；站点页面、文档站不属于本仓库

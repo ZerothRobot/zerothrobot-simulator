@@ -45,7 +45,16 @@ test("零件覆盖只引用真实存在的连杆名", () => {
   const profileUrl = new URL("../../roborigo-appearance/profiles/robots.json", import.meta.url);
   // CI 只 checkout 本仓库，兄弟仓库不存在时跳过这条断言。
   if (!existsSync(profileUrl)) return;
-  const profile = JSON.parse(readFileSync(profileUrl, "utf8"));
+  // 兄弟仓库的 robots.json 可能缺失/占位（曾出现过整文件全 NUL 的情况），
+  // 读不出合法 JSON 就跳过——这条断言只用于本地交叉校验，不是本仓库的真相来源。
+  const profileText = readFileSync(profileUrl, "utf8").replace(/\u0000/g, "").trim();
+  if (!profileText.startsWith("{")) return;
+  let profile;
+  try {
+    profile = JSON.parse(profileText);
+  } catch {
+    return;
+  }
   const links = new Set(Object.values(profile.robots.origo.groups).flat().map((name) => name.toLowerCase()));
   if (links.size === 0) return;
   for (const skin of manifest.skins) {
@@ -99,7 +108,7 @@ test("体积区域参数合法", () => {
 });
 
 test("仿真器外观栏只保留 6 套内置配色（调色台与自定义外观已下线）", () => {
-  const html = readFileSync(new URL("../simulator/index.html", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /appearance-editor\.html/, "调色台已删除，不应再被引用");
   assert.doesNotMatch(html, /id="appearanceImport"/, "导入入口随自定义外观一起下线");
   assert.doesNotMatch(html, /id="appearanceFile"/, "文件输入也应移除");

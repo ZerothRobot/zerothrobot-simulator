@@ -15,12 +15,8 @@ export default defineConfig({
     target: "es2022",
     manifest: true,
     rollupOptions: {
-      input: {
-        home: "index.html",
-        docs: "docs.html",
-        simulator: "simulator/index.html",
-        legacyRedirect: "playground/index.html",
-      },
+      // 仓库只保留仿真器单页：官网首页、文档站、旧 playground 已交给其他团队
+      input: { simulator: "index.html" },
     },
   },
 });

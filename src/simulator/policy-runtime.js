@@ -25,6 +25,7 @@ import {
   motionFrame,
 } from "./supermimic.js";
 import { robots } from "./config.js";
+import { buildRlJaxFrame, integrateRlJaxAction, pushRlJaxHistory } from "./rl-jax.js";
 
 import { bridgeMotionGoals } from "./bridge-motion.js";
 import {
@@ -96,6 +97,21 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
       for (const historyFrame of simulation.origoHistory) values.push(...historyFrame[term]);
     }
     lastPolicyObservation = new Float32Array(values);
+    lastMotionGoal = new Float32Array();
+    return lastPolicyObservation;
+  }
+
+  function rlJaxObservation() {
+    const { data, activePolicy, jointAddresses, simulation } = getContext();
+    const frame = buildRlJaxFrame({
+      qpos: data.qpos,
+      qvel: data.qvel,
+      jointAddresses,
+      defaultPose: activePolicy.defaultPose,
+      command: simulation.command,
+      action: simulation.action,
+    });
+    lastPolicyObservation = pushRlJaxHistory(simulation.origoHistory, frame);
     lastMotionGoal = new Float32Array();
     return lastPolicyObservation;
   }
@@ -242,7 +258,7 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
   }
 
   async function step(isCurrent) {
-    const { activePolicy, policySession, simulation } = getContext();
+    const { activePolicy, policySession, rlJaxPolicy, simulation } = getContext();
     const session = policySession;
     const targetAction = simulation.action;
     // 电机时延：保留上一拍动作，子步循环的前几步下发它。
@@ -283,13 +299,23 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
     } else {
       const obs = activePolicy.mode === "bridgeWalk"
         ? bridgeWalkObservation()
-        : activePolicy.mode === "m1Edu" ? m1EduObservation() : observation();
+        : activePolicy.mode === "m1Edu" ? m1EduObservation()
+          : activePolicy.mode === "rlJax" ? rlJaxObservation() : observation();
       if (obs.length !== activePolicy.inputSize) throw new Error(`策略观测维度不匹配：${obs.length} / ${activePolicy.inputSize}`);
-      feeds[session.inputNames[0]] = new ort.Tensor("float32", obs, [1, obs.length]);
+      // rlJax 走 JS 前向：这里只需要一个带 data 的容器，不必再拉 ORT 的 Tensor
+      feeds[session.inputNames[0]] = activePolicy.mode === "rlJax"
+        ? { data: obs, dims: [1, obs.length] }
+        : new ort.Tensor("float32", obs, [1, obs.length]);
     }
     let output;
     try {
-      output = await session.run(feeds);
+      if (activePolicy.mode === "rlJax" && rlJaxPolicy) {
+        // 91200 对微小数值差在闭环中很敏感，实际行走使用 bf01d39 的原生 JS MLP。
+        const data = rlJaxPolicy.forward(feeds[session.inputNames[0]].data);
+        output = { [outputName]: { data, dispose() {} } };
+      } else {
+        output = await session.run(feeds);
+      }
       if (!isCurrent()) return false;
       const actions = output[outputName].data;
       if (actions.length !== targetAction.length || !actions.every(Number.isFinite)) {
@@ -297,7 +323,10 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
       }
       if (activePolicy.mode === "m1Edu") simulation.action.set(fromM1EduPolicyOrder(actions));
       else if (activePolicy.mode === "bridgeWalk") simulation.action.set(fromBridgeWalkPolicyOrder(actions));
-      else targetAction.set(actions);
+      else if (activePolicy.mode === "rlJax") {
+        const integrated = integrateRlJaxAction(actions, targetAction, activePolicy.ode.dmax, activePolicy.ode.amax);
+        targetAction.set(integrated);
+      } else targetAction.set(actions);
       committed = true;
     } finally {
       if (!committed) {
@@ -305,7 +334,7 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
         lastPolicyObservation = previousObservation;
         lastMotionGoal = previousGoal;
       }
-      Object.values(feeds).forEach((tensor) => tensor.dispose());
+      Object.values(feeds).forEach((tensor) => tensor.dispose?.());
       Object.values(output || {}).forEach((tensor) => tensor.dispose());
     }
     simulation.actionHistory.push(Array.from(targetAction));
@@ -323,10 +352,27 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
     // 契约 ankle_motor_torque_limit: 25.0 —— 踝关节在通用 effort 之外还有单独的力矩上限
     const ankleLimit = activePolicy.ankleTorqueLimit ?? 0;
     jointAddresses.forEach((address, index) => {
-      const target = activePolicy.defaultPose[index] + source[index] * activePolicy.actionScale[index];
-      const torque = activePolicy.kp[index] * (target - data.qpos[address.qpos]) - activePolicy.kd[index] * data.qvel[address.dof];
+      const q = data.qpos[address.qpos];
+      const qd = data.qvel[address.dof];
+      const target = activePolicy.positionActuator
+        ? Math.fround(activePolicy.defaultPose[index] + source[index] * activePolicy.actionScale[index])
+        : activePolicy.defaultPose[index] + source[index] * activePolicy.actionScale[index];
+      const kp = activePolicy.kp[index], kd = activePolicy.kd[index];
+      const demand = kp * (target - q) - kd * qd;
+      if (activePolicy.positionActuator) {
+        // bf01d39 / 91200 配套执行器：速度相关力矩上限、输出轴摩擦，再换算为位置执行器 ctrl。
+        const speed = Math.abs(qd);
+        const x1 = activePolicy.peakSpeed[index], x2 = activePolicy.noLoadSpeed[index];
+        const effort = activePolicy.effort[index];
+        const limit = speed < x1 ? effort : THREE.MathUtils.clamp(-effort / Math.max(x2 - x1, 1e-6) * (speed - x1) + effort, 0, effort);
+        const torque = THREE.MathUtils.clamp(demand, -limit, limit)
+          - activePolicy.frictionStatic[index] * Math.tanh(qd / activePolicy.frictionVelocity)
+          - activePolicy.frictionDynamic[index] * qd;
+        data.ctrl[actuatorAddresses[index]] = q + (torque + kd * qd) / kp;
+        return;
+      }
       const limit = ankleLimit > 0 && address.ankle ? Math.min(activePolicy.effort[index], ankleLimit) : activePolicy.effort[index];
-      data.ctrl[actuatorAddresses[index]] = THREE.MathUtils.clamp(torque, -limit, limit);
+      data.ctrl[actuatorAddresses[index]] = THREE.MathUtils.clamp(demand, -limit, limit);
     });
   }
 

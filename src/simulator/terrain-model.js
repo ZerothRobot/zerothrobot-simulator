@@ -11,12 +11,14 @@ import { TERRAIN_AREA } from "./config.js";
 
 // 默认进场就是足球场（外观与场景卡第一位都对齐它）。
 export const terrainState = { kind: "football", seed: 7, height: 0.28, tool: "platform", elements: [], selected: null };
-export const terrainLabels = { platform: "高台", stairs: "台阶", ramp: "斜坡", stones: "梅花桩", wall: "矮墙" };
+export const terrainLabels = { platform: "高台", stairs: "台阶", ramp: "斜坡", boxes: "随机方块", wall: "矮墙" };
 export const terrainDefaults = {
   platform: { length: 1.8, width: 1.8, height: .28 },
   wall: { length: 2.5, width: .24, height: .28 },
   stairs: { stepDepth: .28, stepWidth: 1.6, stepHeight: .12, stepCount: 5 },
   ramp: { length: 2.4, width: 1.8, height: .36, slope: 15 },
+  boxes: { length: .45, width: .45, height: .08, columns: 3, rows: 5 },
+  // 仅为旧存档解析保留；不再暴露梅花桩场景或编辑器入口。
   stones: { length: .28, width: .28, height: .14, columns: 3, rows: 2, gapX: .14, gapY: .32, layout: "aligned" },
 };
 
@@ -54,15 +56,36 @@ export function rampVertices({ sx, sy, sz }) {
 export const FOOTBALL_BALL_BIT = 1 << 10;
 // 5 x 3.75 m（仍是 4:3，dm_control 贴图按比例贴合、标线不变形）。
 // 机器人高 0.67 m，microduck 同样大小的机器人用的是 3x3 m；8x6 太旷，满速横穿要 20 s。
+// 比例取自 Booster football 场景（analysis/Booster/football/docs/01）：
+// 真实场地 14 x 9 m、门 2.6 x 1.8 x 0.6 m、柱半径 0.05 m、围挡 0.56 x 0.19 m、球 r 0.11 m。
+// 本场地长 5 m，尺度 s = 5 / 14 ≈ 0.357，除球以外全部等比缩放，保证"人看比例对"。
 export const FOOTBALL = {
-  length: 5, width: 3.75, line: 0.015, circleR: 0.56,
-  // 球门与广告板按场地比例同步缩小（原 8 m 场地的 0.625 倍）。
-  goalW: 0.92, goalH: 0.31, goalDepth: 0.45, boardH: 0.13, boardT: 0.03,
-  // 边线与端线的广告板间距分开：端线要给球门进深（0.45 m）留位置，
-  // 否则球门的后框和球网会被广告板从中间劈开。
+  length: 5, width: 3.75, line: 0.015,
+  // 中圈半径 1.5 m -> 0.54 m
+  circleR: 0.54,
+  // 门：不能只按场地比例缩（3:1 缩到 5 m 场地只有 0.31 m 高 = 机器人身高一半，太小）。
+  // 采用小场足球的比例：门宽 = 场地宽 x 0.289、门高 = 门宽 x 0.692（同 Booster 14x9 / 2.6x1.8），
+  // 于是 0.75 m 高，介于机器人身高（0.67）之上一点，和真实球门比人高的关系一致。
+  // 门深 = 门宽 x 0.32（原 0.23 加深到 1.4 倍，网兜空间更接近真实球门）；
+  // 柱半径 = 门宽 x 0.0164 / 2（标准柱截面 <= 0.12 m 的比例）。
+  goalW: 1.08, goalH: 0.75, goalDepth: 0.35, postR: 0.0089,
+  // 网面比门柱内缩一个柱径（避免球卡棱角）
+  netInset: 0.008,
+  // 围挡保持原来那一版：0.13 高、0.03 厚
+  boardH: 0.13, boardT: 0.03,
+  // 边线与端线的围挡间距分开：端线要给球门进深（0.21 m）留位置
   boardGap: 0.25, boardGapEnd: 0.80,
-  // 迷你球（比 FIFA 1 号再小一档，周长约 37.7 cm），配 5 m 场地才协调。
-  ballR: 0.06, ballX: 0.6,
+  // 球：沿用一直以来的那套（r 0.06 / 0.16 kg / friction 0.6 0.01 0.01 / solref 0.02 1），
+  // 是长期跑出来手感最好的一版；参考场地的 0.11 / 0.41 kg 是大球，不适用。
+  ballR: 0.06, ballMass: 0.16, ballX: 0.6,
+  ballFriction: "0.6 0.01 0.01", ballSolref: "0.02 1",
+  // 草地滚动阻力（1/s，0 = 关闭）：MuJoCo 在 condim=3 时完全没有滚动阻力，
+  // 实测 2 m/s 出脚后球打滑 0.1 s 就进入纯滚动 1.43 m/s，之后减速度 0.00 m/s²（永不停止）。
+  // 每拍按 v *= (1 - k*dt)、ω *= (1 - k*dt) 衰减；实测：
+  //   k=1.0 -> 滚 1.41 m / 3.8 s 停（指数衰减曲线）
+  //   k=1.6 -> 滚 0.88 m / 2.1 s 停
+  // 真实草地 2 m/s 约滚 2~3 m，对应 k≈0.6~0.8；需要更"真"时把这个值调到 0.7。
+  ballRollResist: 0,
 };
 export function footballBoards() {
   const { length, width, boardGap, boardGapEnd, boardH, boardT } = FOOTBALL;
@@ -76,34 +99,77 @@ export function footballBoards() {
     box(-ex, 0, boardH / 2, ht, ey, boardH / 2, 0, "广告板"),
   ];
 }
-// 球门碰撞体：门框挡机器人也挡球；球网只挡球（机器人不会卡在网里）。
-// 用最少的盒体表达：后网 + 两侧网 + 顶网 + 两根立柱 + 横梁 = 每个球门 7 个静态 geom。
+// 球门碰撞体（与视觉同形制）：门柱与横梁挡机器人也挡球；网面只挡球，机器人不会卡在网里。
+// 网面用绕 y 轴旋转的厚板表达斜面（标准球门的网是从横梁斜挂到后底），两片窄板做三角侧网。
 export function footballGoalGeoms() {
-  const { length, line, goalW, goalH, goalDepth } = FOOTBALL;
-  const hl = length / 2, post = line / 2, halfW = goalW / 2;
-  const backH = goalH * .62;
-  // 网面不可见，厚度只影响"兜球"效果：后网做厚一点（12 cm），
-  // 高速球能在接触里走完几帧，阻尼有距离做功，不会像薄板一样被弹回去。
-  const t = 0.05;
-  const tBack = 0.05;
+  const { length, goalW, goalH, goalDepth, postR, netInset } = FOOTBALL;
+  const hl = length / 2;
+  const halfW = goalW / 2;
+  const slopeLength = Math.hypot(goalDepth, goalH);
+  const slopeAngle = Math.atan2(goalH, goalDepth);
+  // 网面要够厚才有"兜球"效果：太薄高速球会在两个接触帧之间直接穿过去
+  const netT = 0.03;
   const geoms = [];
   for (const side of [1, -1]) {
-    const front = side * hl, back = side * (hl + goalDepth), mid = side * (hl + goalDepth / 2);
-    // ---- 网（只与球碰撞）----
-    geoms.push(box(back, 0, backH / 2, tBack, halfW + post, backH / 2, 0, "球网:后"));
-    geoms.push(box(mid, halfW, goalH / 2, goalDepth / 2, t, goalH / 2, 0, "球网:侧"));
-    geoms.push(box(mid, -halfW, goalH / 2, goalDepth / 2, t, goalH / 2, 0, "球网:侧"));
-    geoms.push(box(mid, 0, goalH, goalDepth / 2, halfW, t, 0, "球网:顶"));
-    // ---- 门框（机器人和球都挡）----
-    for (const y of [halfW, -halfW]) geoms.push(box(front, y, goalH / 2, post, post, goalH / 2, 0, "门柱"));
-    geoms.push(box(front, 0, goalH + post, post, halfW + post, post, 0, "横梁"));
+    const frontX = side * hl;
+    const backX = side * (hl + goalDepth);
+    const midX = side * (hl + goalDepth / 2);
+    // 斜面绕 y 轴转：side=+1 时向前上方抬起，side=-1 镜像
+    const theta = side * slopeAngle;
+    const quat = [Math.cos(theta / 2), 0, Math.sin(theta / 2), 0];
+    // ---- 门框：挡机器人也挡球 ----
+    for (const y of [halfW, -halfW]) {
+      geoms.push({ ...box(frontX, y, goalH / 2, postR, postR, goalH / 2, 0, "门柱"), isNet: false });
+    }
+    geoms.push({ ...box(frontX, 0, goalH + postR, postR, halfW, postR, 0, "横梁"), isNet: false });
+    // ---- 网：只挡球 ----
+    geoms.push({ ...box(midX, 0, goalH / 2, slopeLength / 2, halfW - netInset, netT / 2, 0, "球网:顶"), quat, isNet: true });
+    for (const y of [halfW - netInset, -(halfW - netInset)]) {
+      geoms.push({ ...box(midX, y, goalH / 2, slopeLength / 2, netT / 2, goalH * 0.34, 0, "球网:侧"), quat, isNet: true });
+    }
+    geoms.push({ ...box(backX, 0, netT / 2, netT, halfW - netInset, netT / 2, 0, "球网:底"), isNet: true });
   }
-  for (const geom of geoms) geom.isNet = geom.label.startsWith("球网");
   return geoms;
 }
 
 export function footballBallSpawn() {
   return [FOOTBALL.ballX, 0, FOOTBALL.ballR + 0.002];
+}
+
+function randomGridHeights(columns, rows, maxHeight, seed, quantum = .01) {
+  const random = seededRandom(seed);
+  return Array.from({ length: columns * rows }, () => Math.round(random() * maxHeight / quantum) * quantum);
+}
+
+function gridBoxes({ startX, columns, rows = 5, tile = .45, maxHeight, seed, label, quantum = .01 }) {
+  const heights = randomGridHeights(columns, rows, maxHeight, seed, quantum);
+  const definitions = [];
+  for (let col = 0; col < columns; col++) for (let row = 0; row < rows; row++) {
+    const height = heights[col * rows + row];
+    if (height <= 0) continue; // 零高度格直接露出连续地面，不产生退化碰撞体。
+    definitions.push(box(startX + (col + .5) * tile, (row - (rows - 1) / 2) * tile,
+      height / 2, tile / 2, tile / 2, height / 2, 0, label));
+  }
+  return definitions;
+}
+
+function mixedCourseBoxes() {
+  // 对齐训练课程 L8：台阶 8 cm、方块 6.4 cm、粗糙 2.4 cm、坡度 0.16。
+  // 综合赛道使用 1 mm 量化，避免 1 cm 量化把 L8 粗糙地形实际压到最高 2 cm。
+  const definitions = [
+    ...gridBoxes({ startX: 1.35, columns: 2, maxHeight: .024, seed: terrainState.seed + 101, label: "综合·粗糙", quantum: .001 }),
+    ...gridBoxes({ startX: 2.60, columns: 2, maxHeight: .064, seed: terrainState.seed + 202, label: "综合·随机方块", quantum: .001 }),
+  ];
+  // 三级上、三级下；最后一个下降踏步露出地面，避免零高度碰撞体。
+  const stairStart = 3.85, tread = .35;
+  const stairTops = [.08, .16, .24, .16, .08];
+  stairTops.forEach((top, index) => definitions.push(box(
+    stairStart + (index + .5) * tread, 0, top / 2, tread / 2, 1.125, top / 2, 0, "综合·台阶")));
+  // 两段 0.8 m 坡道组成 0.128 m 高台，坡度 0.16（约 9.1°），随后回到平地。
+  definitions.push(ramp(6.70, 0, .128, .4, 1.125, 0, "综合·上坡"));
+  definitions.push(ramp(7.50, 0, .128, .4, 1.125, Math.PI, "综合·下坡"));
+  definitions.push(box(8.30, 0, .04, .08, 1.125, .04, 0, "综合·矮墙"));
+  return definitions;
 }
 
 export function profileBoxes() {
@@ -114,18 +180,10 @@ export function profileBoxes() {
     const step = index + 1;
     return box(2 + index * 0.62, 0, height * step / 14, 0.31, 1.8, height * step / 14, 0, "阶梯");
   });
-  if (terrainState.kind === "stones") return elementBoxes({ kind: "stones", x: 2.4, y: 0, yaw: 0, length: .3, width: .3, height, columns: 4, rows: 3, gapX: .2, gapY: .34, layout: "staggered" });
-  if (terrainState.kind === "obstacle_mix") {
-    const random = seededRandom(terrainState.seed);
-    const boxes = [];
-    while (boxes.length < 10) {
-      const x = -TERRAIN_AREA.x + .8 + random() * (TERRAIN_AREA.x * 2 - 1.6);
-      const y = -TERRAIN_AREA.y + .8 + random() * (TERRAIN_AREA.y * 2 - 1.6);
-      if (Math.hypot(x, y) < 1.05) continue;
-      boxes.push(box(x, y, height * (0.35 + random() * 0.45) / 2, 0.18 + random() * 0.24, 0.18 + random() * 0.24, height * (0.35 + random() * 0.45) / 2, 0, "随机障碍"));
-    }
-    return boxes;
+  if (terrainState.kind === "boxes") {
+    return gridBoxes({ startX: 1.35, columns: 6, maxHeight: .08, seed: terrainState.seed, label: "随机方块" });
   }
+  if (terrainState.kind === "obstacle_mix") return mixedCourseBoxes();
   return [];
 }
 
@@ -148,6 +206,18 @@ export function elementBoxes(element) {
       depth / 2, stepWidth / 2, stepHeight * (index + 1) / 2, "台阶"));
   }
   if (kind === "ramp") return [ramp(x, y, height, length / 2, width / 2, yaw)];
+  if (kind === "boxes") {
+    const columns = element.columns ?? 3, rows = element.rows ?? 5;
+    const heights = randomGridHeights(columns, rows, height, element.seed ?? terrainState.seed);
+    const definitions = [];
+    for (let col = 0; col < columns; col++) for (let row = 0; row < rows; row++) {
+      const top = heights[col * rows + row];
+      if (top <= 0) continue;
+      definitions.push(placedBox((col - (columns - 1) / 2) * length, (row - (rows - 1) / 2) * width,
+        top / 2, length / 2, width / 2, top / 2, "随机方块"));
+    }
+    return definitions;
+  }
   if (kind === "stones") {
     const columns = element.columns ?? 3, rows = element.rows ?? 2;
     const gapX = element.gapX ?? .14, gapY = element.gapY ?? .32;

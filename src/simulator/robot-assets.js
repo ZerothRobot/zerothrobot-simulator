@@ -156,10 +156,10 @@ async function fetchXml(path) {
   return response.text();
 }
 
-export async function robotPackage(key, onProgress) {
-  if (!robotCache.has(key)) {
+export async function robotPackage(key, onProgress, scenePath = robots[key].scene) {
+  const cacheKey = `${key}:${scenePath}`;
+  if (!robotCache.has(cacheKey)) {
     const task = (async () => {
-      const scenePath = robots[key].scene;
       const xml = await fetchXml(scenePath);
       const document = new DOMParser().parseFromString(xml, "text/xml");
       if (document.querySelector("parsererror") || document.documentElement.tagName !== "mujoco") {
@@ -182,10 +182,10 @@ export async function robotPackage(key, onProgress) {
 
       return { xml, document, render, meshes, physicsXml: physics.xml };
     })();
-    robotCache.set(key, task);
-    task.catch(() => robotCache.delete(key));
+    robotCache.set(cacheKey, task);
+    task.catch(() => robotCache.delete(cacheKey));
   }
-  return robotCache.get(key);
+  return robotCache.get(cacheKey);
 }
 
 export function disposeRobot(group) {

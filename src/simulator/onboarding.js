@@ -19,7 +19,7 @@ const STEPS = [
     box: "#topSelectors",
     side: "bottom-left",
     title: "先选机型，再选动作",
-    description: "机型有 Roborigo、Bridge、M1 EDU。动作选「平地行走」由你遥控方向；选「全身动作跟踪」就按参考动作走一遍。",
+    description: "机型有 Roborigo、Bridge、M1 EDU。动作选「速度跟踪」由你遥控方向；选「全身动作跟踪」就按参考动作走一遍。",
   },
   {
     target: "viewport",
