@@ -1,0 +1,6 @@
+/* Sarasa UI SC（更纱黑体 SC，OFL-1.1；拉丁取 Iosevka、汉字取思源黑体）
+   按界面实际用字裁剪：拉丁 + 数字 + 853 个汉字 + 常用符号，三个字重合计约 490 KB。
+   数字是等宽的（advance 一致），所以遥测列不会抖。 */
+@font-face { font-family: "Sarasa UI SC"; font-style: normal; font-weight: 400 500; font-display: swap; src: url("/fonts/sarasa/sarasa-ui-sc-regular.woff2") format("woff2"); }
+@font-face { font-family: "Sarasa UI SC"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/sarasa/sarasa-ui-sc-semibold.woff2") format("woff2"); }
+@font-face { font-family: "Sarasa UI SC"; font-style: normal; font-weight: 700 800; font-display: swap; src: url("/fonts/sarasa/sarasa-ui-sc-bold.woff2") format("woff2"); }

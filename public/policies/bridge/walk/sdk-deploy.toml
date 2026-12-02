@@ -1,0 +1,38 @@
+# The DEB creates /root/open_bridge/deploy/config/deploy.toml only if it is missing.
+# Existing robot configuration is preserved during installation and upgrades.
+# Arrays use the physical joint order documented in deploy/joint_types.hpp.
+
+[dds]
+# Public data and device services. Use ["lo"] for a host-only test.
+interfaces = ["eth0"]
+
+[joy]
+# Raw input comes from robot joy_driver in both execution modes.
+# The device path is configured in drivers/config/hardware.toml [joystick].
+velocity_scale = [-0.5, -0.3, 1.57]
+velocity_limits = [-0.4, 0.5, -0.3, 0.3, -1.0, 1.0]
+
+[control]
+# Joint target mapping / parallel-ankle solve and motor-command publication.
+hz = 500
+
+[stand]
+position = [-0.4, 0.0, 0.0, 0.8, -0.4, 0.0, -0.4, 0.0, 0.0, 0.8, -0.4, 0.0, 0.0, 0.25, 0.0, 1.0, 0.0, 0.0, -0.25, 0.0, 1.0]
+kp = [60.0, 45.0, 45.0, 60.0, 50.0, 45.0, 60.0, 45.0, 45.0, 60.0, 50.0, 45.0, 30.0, 30.0, 30.0, 30.0, 45.0, 30.0, 30.0, 30.0, 30.0]
+kd = [4.5, 4.0, 4.0, 4.5, 1.2, 1.2, 4.5, 4.0, 4.0, 4.5, 1.2, 1.2, 2.0, 2.0, 2.0, 2.0, 4.0, 2.0, 2.0, 2.0, 2.0]
+duration_seconds = 3.0
+tolerance_rad = 0.12
+
+[walk]
+# Relative to this application's models/ directory; also accepts an absolute path.
+model_path = "walk/98_01.onnx"
+# Training normalization and action offset; not a model-switch trajectory target.
+default_position = [-0.4, 0.0, 0.0, 0.8, -0.4, 0.0, -0.4, 0.0, 0.0, 0.8, -0.4, 0.0, 0.0, 0.25, 0.0, 1.0, 0.0, 0.0, -0.25, 0.0, 1.0]
+
+[safety]
+# 物理关节软限位（rad，含方向映射和踝关节正解）；所有应用共用。
+# 仅检查实际反馈位置；模型目标直接进入解算，不按此范围裁剪。
+# 等于边界不触发 Fault；实际反馈严格越界仍触发 Fault 和保护失能，不修改测量值。
+lower_position = [-2.5, -0.9745, -1.7445, -0.8045, -0.9, -0.9, -2.5, -1.5708, -1.7445, -0.8045, -0.9, -0.9, -4.0, -3.14, -3.14, -3.14, -1.7445, -4.0, -3.15, -3.14, -3.14]
+upper_position = [1.8, 1.5708, 1.7445, 3.14, 0.9, 0.9, 1.8, 0.9745, 1.7445, 3.14, 0.9, 0.9, 3.14, 3.15, 3.14, 3.14, 1.7445, 3.14, 3.14, 3.14, 3.14]
+velocity_limit = 12.0

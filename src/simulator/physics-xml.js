@@ -14,7 +14,7 @@
  */
 
 import { TERRAIN_SLOT_COUNT } from "./config.js";
-import { rampFaces, rampVertices, terrainBoxes, terrainState, footballBoards, footballBallSpawn, FOOTBALL, FOOTBALL_BALL_BIT } from "./terrain-model.js";
+import { airWalls, rampFaces, rampVertices, terrainBoxes, terrainState, footballBoards, footballBallSpawn, footballGoalGeoms, FOOTBALL, FOOTBALL_BALL_BIT } from "./terrain-model.js";
 
 /** 扫描 <default class="X"> 块（支持嵌套），返回 class → geom 默认属性。 */
 function readDefaultClasses(xml) {
@@ -111,6 +111,24 @@ export function stripVisualMeshes(xml) {
   return { xml: withoutUnusedAssets, removedGeoms, removedMeshAssets, physicsMeshFiles };
 }
 
+// 网面接触参数预设：stiff 为默认（已验证能把球留在门内），soft 用于对比实验。
+const NET_PRESETS = {
+  stiff: { friction: "1.6 0.02 0.02", solref: "0.02 1", solimp: "0.95 0.99 0.0005" },
+  soft: { friction: "0.9 0.02 0.02", solref: "0.05 1", solimp: "0.85 0.98 0.002" },
+  bouncy: { friction: "0.6 0.02 0.02", solref: "0.02 1", solimp: "0.9 0.95 0.001" },
+};
+function netContactPreset() {
+  if (typeof location === "undefined") return NET_PRESETS.stiff;
+  const name = new URLSearchParams(location.search).get("netmode");
+  return NET_PRESETS[name] || NET_PRESETS.stiff;
+}
+
+/** 球门碰撞开关：默认开启，?goalcol=0 可关掉用于对比测量。 */
+export function goalCollisionEnabled() {
+  if (typeof location === "undefined") return true;
+  return new URLSearchParams(location.search).get("goalcol") !== "0";
+}
+
 /** 把当前地形碰撞组件写入场景 MJCF（浏览器环境，使用 DOMParser）。 */
 export function terrainXml(xml) {
   const document = new DOMParser().parseFromString(xml, "text/xml");
@@ -151,6 +169,20 @@ export function terrainXml(xml) {
     geom.setAttribute("conaffinity", index < definitions.length ? "1" : "0");
     worldbody.append(geom);
   });
+  // 空气墙：四道不可见碰撞体，挡机器人（bit0）也挡球（bit0|BALL_BIT）。
+  for (const wall of airWalls()) {
+    const geom = document.createElement("geom");
+    geom.setAttribute("type", "box");
+    geom.setAttribute("pos", `${wall.x} ${wall.y} ${wall.z}`);
+    geom.setAttribute("size", `${wall.sx} ${wall.sy} ${wall.sz}`);
+    geom.setAttribute("rgba", "0 0 0 0");
+    geom.setAttribute("contype", String(1 | FOOTBALL_BALL_BIT));
+    geom.setAttribute("conaffinity", String(1 | FOOTBALL_BALL_BIT));
+    geom.setAttribute("friction", "0.2 0.05 0.05");
+    geom.setAttribute("solref", "0.02 1");
+    geom.setAttribute("solimp", "0.9 0.95 0.001");
+    worldbody.append(geom);
+  }
   if (terrainState.kind === "football") {
     // 广告板：仅与球碰撞（BALL_BIT 通道），机器人穿过不受影响。
     for (const board of footballBoards()) {
@@ -165,6 +197,33 @@ export function terrainXml(xml) {
       geom.setAttribute("solref", "0.02 1");
       worldbody.append(geom);
     }
+    // 球门：14 个静态盒体（2 门 x 7）。门框走 bit0|BALL_BIT（人和球都挡），
+    // 球网只走 BALL_BIT（球被兜住，机器人不会卡在网里），并给更软的接触参数。
+    if (goalCollisionEnabled()) {
+      for (const goal of footballGoalGeoms()) {
+        const geom = document.createElement("geom");
+        geom.setAttribute("type", "box");
+        geom.setAttribute("pos", `${goal.x} ${goal.y} ${goal.z}`);
+        geom.setAttribute("size", `${goal.sx} ${goal.sy} ${goal.sz}`);
+        geom.setAttribute("rgba", "0 0 0 0");
+        if (goal.isNet) {
+          geom.setAttribute("contype", String(FOOTBALL_BALL_BIT));
+          geom.setAttribute("conaffinity", String(FOOTBALL_BALL_BIT));
+          const net = netContactPreset();
+          geom.setAttribute("friction", net.friction);
+          geom.setAttribute("solref", net.solref);
+          geom.setAttribute("solimp", net.solimp);
+          geom.setAttribute("condim", "4");
+        } else {
+          geom.setAttribute("contype", String(1 | FOOTBALL_BALL_BIT));
+          geom.setAttribute("conaffinity", String(1 | FOOTBALL_BALL_BIT));
+          geom.setAttribute("friction", "0.9 0.1 0.1");
+          geom.setAttribute("solref", "0.02 1");
+          geom.setAttribute("solimp", "0.9 0.95 0.001");
+        }
+        worldbody.append(geom);
+      }
+    }
     // 足球：freejoint 动态刚体，可被机器人踢动；保留 bit0 以 resting 于地面。
     const ball = document.createElement("body");
     ball.setAttribute("name", "soccer_ball");
@@ -176,8 +235,8 @@ export function terrainXml(xml) {
     geom.setAttribute("name", "soccer_ball_geom");
     geom.setAttribute("type", "sphere");
     geom.setAttribute("size", String(FOOTBALL.ballR));
-    // 折中球重：0.4kg 踢不动、0.05kg 太飘；0.15kg + 中等滚动摩擦兼顾可踢与手感。
-    geom.setAttribute("mass", "0.15");
+    // 迷你球（r 0.06）：约 0.16 kg，比 1 号球再轻一档，小机器人踢得动。
+    geom.setAttribute("mass", "0.16");
     geom.setAttribute("rgba", "0.95 0.95 0.95 1");
     geom.setAttribute("contype", String(1 | FOOTBALL_BALL_BIT));
     geom.setAttribute("conaffinity", String(1 | FOOTBALL_BALL_BIT));

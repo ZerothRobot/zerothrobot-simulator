@@ -26,12 +26,43 @@ import {
 } from "./supermimic.js";
 import { robots } from "./config.js";
 
+import { bridgeMotionGoals } from "./bridge-motion.js";
+import {
+  buildBridgeWalkFrame,
+  flattenBridgeWalkHistory,
+  fromBridgeWalkPolicyOrder,
+  pushBridgeWalkFrame,
+} from "./bridge-walk.js";
+
 export function createPolicyRuntime({ ort, THREE, getContext }) {
   let lastPolicyObservation = new Float32Array();
   let lastMotionGoal = new Float32Array();
 
   function bodyQuaternion(data) {
     return new THREE.Quaternion(data.qpos[4], data.qpos[5], data.qpos[6], data.qpos[3]);
+  }
+
+  // 部署说明：IMU 20 ms、电机 8 ms 的固定时延工况。IMU 20 ms 正好是一个控制拍
+  // （20 ms），电机 8 ms 是 4 个物理子步（2 ms × 4）。观测用延迟后的 IMU 快照，
+  // 控制的前 4 个子步下发上一拍的动作。
+  function imuSample(model, data) {
+    const baseId = model.body("base_link").id;
+    const quaternion = bodyQuaternion(data);
+    const inverse = quaternion.clone().invert();
+    const offset = baseId * 6;
+    return {
+      angularVelocity: new THREE.Vector3(data.cvel[offset], data.cvel[offset + 1], data.cvel[offset + 2])
+        .applyQuaternion(inverse).toArray(),
+      projectedGravity: new THREE.Vector3(0, 0, -1).applyQuaternion(inverse).toArray(),
+    };
+  }
+
+  function delayedImu(sample, ticks) {
+    const { simulation } = getContext();
+    if (!Array.isArray(simulation.imuQueue)) simulation.imuQueue = [];
+    simulation.imuQueue.push(sample);
+    while (simulation.imuQueue.length > ticks + 1) simulation.imuQueue.shift();
+    return simulation.imuQueue[0];
   }
 
   function observation() {
@@ -67,6 +98,69 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
     lastPolicyObservation = new Float32Array(values);
     lastMotionGoal = new Float32Array();
     return lastPolicyObservation;
+  }
+
+  // Mini3 Walk：机身系角速度 + 重力投影 + 指令 + (关节角−默认角) + 关节速度 + 上一拍动作，
+  // 按 72 维单帧、10 帧历史拼接（walk_alignment.json 的 slices 定义）。
+  // Mini3 四动作：观测历史与 bridge 完全一致，参考按契约拆成 5 个张量逐拍算。
+  function bridgeMotionObservation() {
+    const { model, data, activePolicy, jointAddresses, simulation, bridgeMotionClip } = getContext();
+    if (!bridgeMotionClip) throw new Error("Mini3 动作参考未加载");
+    const imu = delayedImu(imuSample(model, data), activePolicy.imuDelayTicks ?? 0);
+    const frame = buildBridgeObservation({
+      jointPosition: jointAddresses.map((address) => data.qpos[address.qpos]),
+      jointVelocity: jointAddresses.map((address) => data.qvel[address.dof]),
+      angularVelocity: imu.angularVelocity,
+      projectedGravity: imu.projectedGravity,
+      action: simulation.action,
+      defaultPose: activePolicy.defaultPose,
+    });
+    if (!simulation.bridgeHistory.some((value) => value !== 0)) initializeBridgeHistory(simulation.bridgeHistory, frame);
+    appendBridgeHistory(simulation.bridgeHistory, frame);
+    lastPolicyObservation = formatBridgeHistory(simulation.bridgeHistory);
+    const goal = bridgeMotionGoals(bridgeMotionClip, simulation.referenceFrame);
+    // 诊断用：把参考关节窗口挂到 diagnostics。goal 上，便于比对喂进去的参考是否对得上动作资产。
+    lastMotionGoal = goal.ref_joint_position;
+    return { history: lastPolicyObservation, goal };
+  }
+
+  function bridgeWalkObservation() {
+    const { model, data, activePolicy, jointAddresses, simulation } = getContext();
+    const baseId = model.body("base_link").id;
+    const quaternion = bodyQuaternion(data);
+    const inverse = quaternion.clone().invert();
+    const offset = baseId * 6;
+    const angularVelocity = new THREE.Vector3(data.cvel[offset], data.cvel[offset + 1], data.cvel[offset + 2])
+      .applyQuaternion(inverse).toArray();
+    const projectedGravity = new THREE.Vector3(0, 0, -1).applyQuaternion(inverse).toArray();
+    const frame = buildBridgeWalkFrame({
+      angularVelocity,
+      projectedGravity,
+      command: [simulation.command[0], simulation.command[1], simulation.command[2]],
+      jointPosition: jointAddresses.map((address) => data.qpos[address.qpos]),
+      jointVelocity: jointAddresses.map((address) => data.qvel[address.dof]),
+      previousAction: simulation.action,
+    });
+    if (!simulation.bridgeWalkFrames.length) {
+      // 进入 Walk 时把上一拍动作清零，用实际首帧填满 10 帧。
+      simulation.action.fill(0);
+      const first = buildBridgeWalkFrame({
+        angularVelocity,
+        projectedGravity,
+        command: [simulation.command[0], simulation.command[1], simulation.command[2]],
+        jointPosition: jointAddresses.map((address) => data.qpos[address.qpos]),
+        jointVelocity: jointAddresses.map((address) => data.qvel[address.dof]),
+        previousAction: simulation.action,
+      });
+      pushBridgeWalkFrame(simulation.bridgeWalkFrames, first);
+      lastPolicyObservation = first;
+      lastMotionGoal = new Float32Array();
+      return flattenBridgeWalkHistory(simulation.bridgeWalkFrames);
+    }
+    pushBridgeWalkFrame(simulation.bridgeWalkFrames, frame);
+    lastPolicyObservation = frame;
+    lastMotionGoal = new Float32Array();
+    return flattenBridgeWalkHistory(simulation.bridgeWalkFrames);
   }
 
   function m1EduObservation() {
@@ -151,11 +245,15 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
     const { activePolicy, policySession, simulation } = getContext();
     const session = policySession;
     const targetAction = simulation.action;
+    // 电机时延：保留上一拍动作，子步循环的前几步下发它。
+    if (simulation.actionPrevious?.length === targetAction.length) simulation.actionPrevious.set(targetAction);
     const previousHistory = {
       origoHistory: [...simulation.origoHistory],
       m1EduHistory: simulation.m1EduHistory.slice(),
       supermimicHistory: [...simulation.supermimicHistory],
       bridgeHistory: simulation.bridgeHistory.slice(),
+      referenceFrame: simulation.referenceFrame,
+      bridgeWalkFrames: [...simulation.bridgeWalkFrames],
       firstSuperMimicObservation: simulation.firstSuperMimicObservation,
       firstSuperMimicGoal: simulation.firstSuperMimicGoal,
     };
@@ -163,7 +261,17 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
     let committed = false;
     const feeds = {};
     const outputName = session.outputNames[0];
-    if (activePolicy.mode === "supermimic" || activePolicy.mode === "bridge") {
+    if (activePolicy.mode === "bridgeMotion") {
+      const { history, goal } = bridgeMotionObservation();
+      feeds[activePolicy.historyInputName] = new ort.Tensor("float32", history, [1, history.length]);
+      for (const input of activePolicy.goalInputs) {
+        feeds[input.name] = new ort.Tensor("float32", goal[input.name], [1, input.width]);
+      }
+      if (!history.every(Number.isFinite)) throw new Error("策略输入包含非有限值: history");
+      for (const input of activePolicy.goalInputs) {
+        if (!goal[input.name].every(Number.isFinite)) throw new Error(`策略输入包含非有限值: ${input.name}`);
+      }
+    } else if (activePolicy.mode === "supermimic" || activePolicy.mode === "bridge") {
       const { history, goal } = activePolicy.mode === "bridge" ? bridgeInput() : superMimicInput();
       feeds[activePolicy.historyInputName] = new ort.Tensor("float32", history, activePolicy.mode === "bridge" ? [1, history.length] : [1, activePolicy.historyLength, activePolicy.inputSize]);
       if (!history.every(Number.isFinite) || !goal.every(Number.isFinite)) {
@@ -173,7 +281,9 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
       }
       feeds[activePolicy.goalInputName] = new ort.Tensor("float32", goal, [1, activePolicy.goalSize]);
     } else {
-      const obs = activePolicy.mode === "m1Edu" ? m1EduObservation() : observation();
+      const obs = activePolicy.mode === "bridgeWalk"
+        ? bridgeWalkObservation()
+        : activePolicy.mode === "m1Edu" ? m1EduObservation() : observation();
       if (obs.length !== activePolicy.inputSize) throw new Error(`策略观测维度不匹配：${obs.length} / ${activePolicy.inputSize}`);
       feeds[session.inputNames[0]] = new ort.Tensor("float32", obs, [1, obs.length]);
     }
@@ -186,6 +296,7 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
         throw new Error(`策略输出无效: ${actions.length}/${targetAction.length}, finite=${actions.every(Number.isFinite)}`);
       }
       if (activePolicy.mode === "m1Edu") simulation.action.set(fromM1EduPolicyOrder(actions));
+      else if (activePolicy.mode === "bridgeWalk") simulation.action.set(fromBridgeWalkPolicyOrder(actions));
       else targetAction.set(actions);
       committed = true;
     } finally {
@@ -202,18 +313,30 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
     return true;
   }
 
-  function applyControl() {
+  function applyControl(substep = 0) {
     const { activePolicy, simulation, data, jointAddresses, actuatorAddresses } = getContext();
+    // 电机 8 ms 时延 = 前 4 个物理子步仍执行上一拍动作
+    const delaySteps = activePolicy.motorDelaySteps ?? 0;
+    const source = substep < delaySteps && simulation.actionPrevious?.length === simulation.action.length
+      ? simulation.actionPrevious
+      : simulation.action;
+    // 契约 ankle_motor_torque_limit: 25.0 —— 踝关节在通用 effort 之外还有单独的力矩上限
+    const ankleLimit = activePolicy.ankleTorqueLimit ?? 0;
     jointAddresses.forEach((address, index) => {
-      const target = activePolicy.defaultPose[index] + simulation.action[index] * activePolicy.actionScale[index];
+      const target = activePolicy.defaultPose[index] + source[index] * activePolicy.actionScale[index];
       const torque = activePolicy.kp[index] * (target - data.qpos[address.qpos]) - activePolicy.kd[index] * data.qvel[address.dof];
-      data.ctrl[actuatorAddresses[index]] = THREE.MathUtils.clamp(torque, -activePolicy.effort[index], activePolicy.effort[index]);
+      const limit = ankleLimit > 0 && address.ankle ? Math.min(activePolicy.effort[index], ankleLimit) : activePolicy.effort[index];
+      data.ctrl[actuatorAddresses[index]] = THREE.MathUtils.clamp(torque, -limit, limit);
     });
   }
 
   function reset() {
+    const { simulation } = getContext();
     lastPolicyObservation = new Float32Array();
     lastMotionGoal = new Float32Array();
+    // 时延缓冲必须清掉，否则换动作后会先用上一段动作的残留。
+    simulation.imuQueue = [];
+    simulation.actionPrevious?.fill(0);
   }
 
   function diagnostics() {

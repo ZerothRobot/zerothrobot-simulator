@@ -10,39 +10,53 @@ const STEPS = [
     target: "viewport",
     box: ".scene-canvas",
     side: "bottom-left",
-    title: "场景就是操作台",
-    description: "空白处拖动旋转、滚轮缩放、按住中键拖动平移。左右拖动不会误触，双击地面才是下指令。",
-    touchDescription: "单指拖动旋转、双指开合缩放，双指拖动平移。双击地面会下指令，所以轻点拖动不会误触。",
+    title: "画面可以调整",
+    description: "拖动空白处转镜头，滚轮缩放，按住中键平移。",
+    touchDescription: "单指转动、双指缩放或平移。",
   },
   {
     target: "selectors",
     box: "#topSelectors",
     side: "bottom-left",
-    title: "先选机器人，再选策略",
-    description: "左边选机器人，右边选策略。速度指令策略能点击地面行走；动作跟踪策略会出现参考片段，可选行走、舞蹈、跳跃、跌倒起身。",
+    title: "先选机型，再选动作",
+    description: "机型有 Roborigo、Bridge、M1 EDU。动作选「平地行走」由你遥控方向；选「全身动作跟踪」就按参考动作走一遍。",
   },
   {
     target: "viewport",
     box: ".scene-canvas",
     side: "bottom-center",
-    title: "双击地面让它自己走",
-    description: "双击（触屏长按约半秒）地面任意位置即可下目标，斜坡、台阶、障碍场景都可用；指示环贴在被点到的表面上。按 Escape 可取消目标。",
-    touchDescription: "长按地面约半秒即可下目标，斜坡、台阶、障碍场景都可用。摇杆一动就取消自动行走、切回手动。",
+    title: "双击地面，让它走过去",
+    description: "双击哪里就往哪里走，斜坡、台阶、障碍都能走。落点会出现指示环，按 Esc 取消。",
+    touchDescription: "长按地面半秒下目标，斜坡、台阶、障碍都能走。",
   },
   {
     target: "controller",
     box: "#libControl",
+    // 窄屏没有 dock：控制库变成底部 tab，真正能操作的是虚拟摇杆
+    mobileBox: "#leftJoystick",
     side: "top-left",
-    title: "随时接管：摇杆 / 键盘 / 手柄",
-    description: "左摇杆前后与横移，右摇杆转向；WASD + QE、Xbox 手柄同样可用。底部「控制」里能调三轴速度限幅，并实时读回机体线速度。",
-    touchDescription: "左摇杆前后与横移，右摇杆转向，连接手柄后也可用实体摇杆。任何操作都会取消自动行走并立即接管。",
+    title: "随时接管",
+    description: "WASD 走，Q/E 转身，也能接 Xbox 手柄。「控制」里调速度上限，下面实时显示实际速度。",
+    touchDescription: "左摇杆前后左右，右摇杆转身，也能接实体手柄。手一推，自动行走立刻停。",
+  },
+  {
+    target: "tools",
+    box: "[data-scene-preset=\"football\"]",
+    side: "top-left",
+    title: "足球场可以上手玩",
+    description: "拖动足球能把它挪到任意位置；把球踢进任一侧球门，比分加一并自动复位（机器人、球、计时、里程全部清零）。左下角还能调外观，换球衣看不同配色。",
+    touchDescription: "手指按住足球拖动即可挪球；踢进球门同样会自动复位并加分。",
   },
   {
     target: "tools",
     box: "#dock",
-    side: "top-left",
-    title: "四个库与工具菜单",
-    description: "底部四栏各管一件事：外观换整机配色、场景换地形、控制调限幅、遥测看角速度与姿态角。顶栏「工具」放录制、导出、全屏和重看引导。",
+    // 这一步讲"四栏 + 右上三个图标"，两处都要框出来
+    extraBoxes: [".hud-tr"],
+    // 窄屏 dock 隐藏，四个库由底部 tabs 切换
+    mobileBox: "#setupTabs",
+    mobileExtraBoxes: [".hud-tr"],
+    title: "四栏加三个图标",
+    description: "底部四栏管配色、地形、速度和曲线；右上是重新取景、截图、全屏。想重看，点顶栏「操作说明」。",
   },
 ];
 
@@ -58,6 +72,7 @@ function saveCompletion() {
 
 export function createOnboarding() {
   const panel = document.querySelector("#onboarding");
+  const ringLayer = document.querySelector("#guideRings");
   const scene = document.querySelector("#scene");
   if (!panel) return { startIfFirstVisit() {}, open() {}, close() {} };
   const touch = matchMedia("(pointer: coarse)").matches;
@@ -72,7 +87,46 @@ export function createOnboarding() {
   const clearTarget = () => {
     activeTargets.forEach((target) => target.classList.remove("guide-target-active"));
     activeTargets = [];
+    if (ringLayer) {
+      ringLayer.replaceChildren();
+      ringLayer.hidden = true;
+    }
   };
+
+  // 描边画在覆盖层上，而不是给元素加 outline：dock / 摇杆这类贴着视口边缘的元素，
+  // outline-offset 会把描边推到屏幕外，看起来像"框没画全"。
+  function drawRings() {
+    if (!ringLayer) return;
+    ringLayer.replaceChildren();
+    const rings = [];
+    for (const target of activeTargets) {
+      const list = [target.getBoundingClientRect(), ...[...target.children].map((child) => child.getBoundingClientRect())]
+        .filter((r) => r.width > 0 && r.height > 0);
+      if (!list.length) continue;
+      const rect = {
+        left: Math.min(...list.map((r) => r.left)),
+        top: Math.min(...list.map((r) => r.top)),
+        right: Math.max(...list.map((r) => r.right)),
+        bottom: Math.max(...list.map((r) => r.bottom)),
+      };
+      rect.width = rect.right - rect.left;
+      rect.height = rect.bottom - rect.top;
+      if (rect.width < 4 || rect.height < 4) continue;
+      // 整块画布这种大目标往里收 10px（别贴着屏幕边），其余收 4px。
+      // 注意不能只看宽度：底部 tabs 是"整宽但只有 33px 高"，按宽度收 10px 会缩成一条线。
+      const huge = rect.width > window.innerWidth * 0.9 && rect.height > window.innerHeight * 0.6;
+      const inset = huge ? 10 : 4;
+      const ring = document.createElement("i");
+      ring.className = "guide-ring";
+      ring.style.left = `${Math.max(0, rect.left + inset)}px`;
+      ring.style.top = `${Math.max(0, rect.top + inset)}px`;
+      ring.style.width = `${Math.max(0, rect.width - inset * 2)}px`;
+      ring.style.height = `${Math.max(0, rect.height - inset * 2)}px`;
+      rings.push(ring);
+    }
+    ringLayer.append(...rings);
+    ringLayer.hidden = rings.length === 0;
+  }
 
   // 位置由每一步的 side 手工指定（bottom-left / bottom-center / top-left），
   // 不让算法自动翻转：自动判断在有台阶、dock 收起等情况下会把气泡放到遮住目标的位置。
@@ -107,11 +161,24 @@ export function createOnboarding() {
   const render = () => {
     const step = STEPS[current];
     clearTarget();
-    activeTargets = [...document.querySelectorAll(step.box || `[data-guide-target="${step.target}"]`)];
-    activeTargets.forEach((target) => target.classList.add("guide-target-active"));
+    const narrow = window.matchMedia("(max-width: 979px)").matches;
+    const box = (narrow && step.mobileBox) || step.box;
+    const extra = (narrow ? step.mobileExtraBoxes : step.extraBoxes) || [];
+    const selectors = [box, ...extra].filter(Boolean);
+    activeTargets = selectors.flatMap((selector) => [...document.querySelectorAll(selector)]);
+    // 兜底：目标不可见（尺寸为 0）时退回按 data-guide-target 找，避免高亮画在隐藏节点上
+    if (!activeTargets.some((node) => node.getBoundingClientRect().width > 0)) {
+      activeTargets = [...document.querySelectorAll(`[data-guide-target="${step.target}"]`)];
+    }
+    drawRings();
+    // 布局是异步稳定的（dock/tabs 高度回写 CSS 变量、抽屉重排），描边要等一帧再补一次，
+    // 否则窄屏上会出现"只框了一条细线"。
+    requestAnimationFrame(drawRings);
+    clearTimeout(render.redrawTimer);
+    render.redrawTimer = setTimeout(drawRings, 260);
     title.textContent = step.title;
     description.textContent = touch && step.touchDescription ? step.touchDescription : step.description;
-    stepLabel.textContent = `快速上手 · ${String(current + 1).padStart(2, "0")} / ${String(STEPS.length).padStart(2, "0")}`;
+    stepLabel.textContent = `上手 · ${current + 1} / ${STEPS.length}`;
     dots.forEach((dot, index) => dot.classList.toggle("active", index <= current));
     panel.querySelector("#guidePrevious").hidden = current === 0;
     panel.querySelector("#guideNext").innerHTML = current === STEPS.length - 1 ? "完成 <span aria-hidden=\"true\">✓</span>" : "下一步 <span aria-hidden=\"true\">→</span>";
@@ -140,22 +207,18 @@ export function createOnboarding() {
     return true;
   };
 
-  // 关闭后保留右下角的"?"入口：跳过引导不等于再也找不到说明。
-  function testScrim(hideScrim) {
-    const scrim = document.querySelector("#guideScrim");
-    const replay = document.querySelector("#guideReplay");
-    if (scrim) scrim.hidden = hideScrim;
-    if (replay) replay.hidden = !hideScrim;
-  }
   document.addEventListener("keydown", (event) => {
     if (panel.hidden) return;
     if (event.key === "Escape") { close(true, { skipped: true }); return; }
     if (event.key === "ArrowRight" || event.key === "Enter") { panel.querySelector("#guideNext").click(); event.preventDefault(); return; }
     if (event.key === "ArrowLeft") { panel.querySelector("#guidePrevious").click(); event.preventDefault(); }
   });
-  document.querySelector("#guideReplay")?.addEventListener("click", () => { open({ force: true }); });
   panel.querySelector("#guideClose").addEventListener("click", () => close(true, { skipped: true }));
   panel.querySelector("#guideSkip").addEventListener("click", () => close(true, { skipped: true }));
+  // 窗口尺寸变化、dock/摇杆高度回写后，描边要跟着重算，否则会停在旧位置
+  const redraw = () => { if (!panel.hidden) drawRings(); };
+  window.addEventListener("resize", redraw);
+  window.addEventListener("orientationchange", () => setTimeout(redraw, 200));
   panel.querySelector("#guidePrevious").addEventListener("click", () => {
     if (current > 0) { current -= 1; render(); }
   });

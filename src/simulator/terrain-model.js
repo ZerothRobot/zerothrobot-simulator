@@ -9,7 +9,8 @@ import * as THREE from "three";
 
 import { TERRAIN_AREA } from "./config.js";
 
-export const terrainState = { kind: "flat", seed: 7, height: 0.28, tool: "platform", elements: [], selected: null };
+// 默认进场就是足球场（外观与场景卡第一位都对齐它）。
+export const terrainState = { kind: "football", seed: 7, height: 0.28, tool: "platform", elements: [], selected: null };
 export const terrainLabels = { platform: "高台", stairs: "台阶", ramp: "斜坡", stones: "梅花桩", wall: "矮墙" };
 export const terrainDefaults = {
   platform: { length: 1.8, width: 1.8, height: .28 },
@@ -51,21 +52,56 @@ export function rampVertices({ sx, sy, sz }) {
 // 足球场（借鉴 jumper scenes/football.py 的 1/5 比例思路，缩放到本场地 10x10 内）。
 // 广告板只对球固体（独立碰撞通道 BALL_BIT），机器人可穿过；标线/球门纯视觉不碰撞。
 export const FOOTBALL_BALL_BIT = 1 << 10;
+// 5 x 3.75 m（仍是 4:3，dm_control 贴图按比例贴合、标线不变形）。
+// 机器人高 0.67 m，microduck 同样大小的机器人用的是 3x3 m；8x6 太旷，满速横穿要 20 s。
 export const FOOTBALL = {
-  length: 8, width: 5.2, line: 0.024, circleR: 0.9,
-  goalW: 1.46, goalH: 0.49, boardGap: 0.4, boardH: 0.2, boardT: 0.05,
-  ballR: 0.11, ballX: 1.2,
+  length: 5, width: 3.75, line: 0.015, circleR: 0.56,
+  // 球门与广告板按场地比例同步缩小（原 8 m 场地的 0.625 倍）。
+  goalW: 0.92, goalH: 0.31, goalDepth: 0.45, boardH: 0.13, boardT: 0.03,
+  // 边线与端线的广告板间距分开：端线要给球门进深（0.45 m）留位置，
+  // 否则球门的后框和球网会被广告板从中间劈开。
+  boardGap: 0.25, boardGapEnd: 0.80,
+  // 迷你球（比 FIFA 1 号再小一档，周长约 37.7 cm），配 5 m 场地才协调。
+  ballR: 0.06, ballX: 0.6,
 };
 export function footballBoards() {
-  const { length, width, boardGap, boardH, boardT } = FOOTBALL;
-  const ix = length / 2 + boardGap, iy = width / 2 + boardGap, ht = boardT / 2;
+  const { length, width, boardGap, boardGapEnd, boardH, boardT } = FOOTBALL;
+  const ht = boardT / 2;
+  const ex = length / 2 + boardGapEnd + ht;   // 端线板（球门后面）中心
+  const ey = width / 2 + boardGap + ht;       // 边线板中心
   return [
-    box(0, iy + ht, boardH / 2, ix + ht, ht, boardH / 2, 0, "广告板"),
-    box(0, -(iy + ht), boardH / 2, ix + ht, ht, boardH / 2, 0, "广告板"),
-    box(ix + ht, 0, boardH / 2, ht, iy, boardH / 2, 0, "广告板"),
-    box(-(ix + ht), 0, boardH / 2, ht, iy, boardH / 2, 0, "广告板"),
+    box(0, ey, boardH / 2, ex + ht, ht, boardH / 2, 0, "广告板"),
+    box(0, -ey, boardH / 2, ex + ht, ht, boardH / 2, 0, "广告板"),
+    box(ex, 0, boardH / 2, ht, ey, boardH / 2, 0, "广告板"),
+    box(-ex, 0, boardH / 2, ht, ey, boardH / 2, 0, "广告板"),
   ];
 }
+// 球门碰撞体：门框挡机器人也挡球；球网只挡球（机器人不会卡在网里）。
+// 用最少的盒体表达：后网 + 两侧网 + 顶网 + 两根立柱 + 横梁 = 每个球门 7 个静态 geom。
+export function footballGoalGeoms() {
+  const { length, line, goalW, goalH, goalDepth } = FOOTBALL;
+  const hl = length / 2, post = line / 2, halfW = goalW / 2;
+  const backH = goalH * .62;
+  // 网面不可见，厚度只影响"兜球"效果：后网做厚一点（12 cm），
+  // 高速球能在接触里走完几帧，阻尼有距离做功，不会像薄板一样被弹回去。
+  const t = 0.05;
+  const tBack = 0.05;
+  const geoms = [];
+  for (const side of [1, -1]) {
+    const front = side * hl, back = side * (hl + goalDepth), mid = side * (hl + goalDepth / 2);
+    // ---- 网（只与球碰撞）----
+    geoms.push(box(back, 0, backH / 2, tBack, halfW + post, backH / 2, 0, "球网:后"));
+    geoms.push(box(mid, halfW, goalH / 2, goalDepth / 2, t, goalH / 2, 0, "球网:侧"));
+    geoms.push(box(mid, -halfW, goalH / 2, goalDepth / 2, t, goalH / 2, 0, "球网:侧"));
+    geoms.push(box(mid, 0, goalH, goalDepth / 2, halfW, t, 0, "球网:顶"));
+    // ---- 门框（机器人和球都挡）----
+    for (const y of [halfW, -halfW]) geoms.push(box(front, y, goalH / 2, post, post, goalH / 2, 0, "门柱"));
+    geoms.push(box(front, 0, goalH + post, post, halfW + post, post, 0, "横梁"));
+  }
+  for (const geom of geoms) geom.isNet = geom.label.startsWith("球网");
+  return geoms;
+}
+
 export function footballBallSpawn() {
   return [FOOTBALL.ballX, 0, FOOTBALL.ballR + 0.002];
 }
@@ -127,9 +163,32 @@ export function elementBoxes(element) {
   return [placedBox(0, 0, height / 2, length / 2, width / 2, height / 2, kind === "wall" ? "矮墙" : "高台")];
 }
 
+// 物理地面比可见地面各方向再外扩 1 m：宁可"走到边上还站得住"，也不要出现
+// "画面里还有地面、实际已经掉下去被重置"。外扩量也决定边界线外的安全余量。
+export const GROUND_MARGIN = 1;
+// 空气墙：沿地面外沿立一圈不可见碰撞体，机器人/球撞上去会被挡住，
+// 不会出现"走出地面掉下去再被自动重置"。
+export const AIR_WALL_HEIGHT = 0.6;
+export const AIR_WALL_THICKNESS = 0.04;
+
+export function airWalls() {
+  const halfX = TERRAIN_AREA.x + GROUND_MARGIN;
+  const halfY = TERRAIN_AREA.y + GROUND_MARGIN;
+  const halfH = AIR_WALL_HEIGHT / 2;
+  const halfT = AIR_WALL_THICKNESS / 2;
+  return [
+    { x: halfX, y: 0, z: halfH, sx: halfT, sy: halfY + halfT, sz: halfH },
+    { x: -halfX, y: 0, z: halfH, sx: halfT, sy: halfY + halfT, sz: halfH },
+    { x: 0, y: halfY, z: halfH, sx: halfX + halfT, sy: halfT, sz: halfH },
+    { x: 0, y: -halfY, z: halfH, sx: halfX + halfT, sy: halfT, sz: halfH },
+  ];
+}
+
 export function terrainBoxes() {
   // Three.js 地面仅用于显示；显式加入 MuJoCo 碰撞盒，避免机器人在空地或障碍间隙中坠落。
-  return [box(0, 0, -0.08, TERRAIN_AREA.x, TERRAIN_AREA.y, .08, 0, "场地地面"), ...profileBoxes(), ...terrainState.elements.flatMap(elementBoxes)];
+  const halfX = TERRAIN_AREA.x + GROUND_MARGIN;
+  const halfY = TERRAIN_AREA.y + GROUND_MARGIN;
+  return [box(0, 0, -0.08, halfX, halfY, .08, 0, "场地地面"), ...profileBoxes(), ...terrainState.elements.flatMap(elementBoxes)];
 }
 
 export function newTerrainElement(kind, x, y) {

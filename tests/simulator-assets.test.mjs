@@ -114,16 +114,13 @@ test("SuperMimic 网页策略与 baseline 检查点一致", () => {
   assert.equal(metadata.checkpoint_iteration, 94000);
 });
 
-test("仿真器提供手柄状态、同场景动作 HUD 与动画导出控件", () => {
+test("仿真器提供手柄状态与同场景动作 HUD", () => {
   const html = readFileSync(new URL("simulator/index.html", root), "utf8");
   const main = readFileSync(new URL("src/simulator/main.js", root), "utf8");
   const controls = readFileSync(new URL("src/simulator/user-controls.js", root), "utf8");
   assert.match(html, /id="motionHud"/);
-  assert.match(html, /id="recordMotion"/);
-  assert.match(html, /id="exportMotion"/);
   assert.match(controls, /getGamepads/);
   assert.match(controls, /gamepaddisconnected/);
-  assert.match(main, /origo\.animation\.v1/);
 });
 
 
@@ -145,11 +142,11 @@ test("Simulator 提供任意地形可用的双击目标控制", () => {
 test("首次访问引导说明自动行走和手动接管", () => {
   const html = readFileSync(new URL("simulator/index.html", root), "utf8");
   const onboarding = readFileSync(new URL("src/simulator/onboarding.js", root), "utf8");
-  assert.match(html, /快速上手 · 01 \/ 05/);
+  assert.match(html, /上手 · 1 \/ 5/);
   assert.match(html, /guide-progress[^]*?<i><\/i><i><\/i><i><\/i><i><\/i><i><\/i>/);
-  assert.match(onboarding, /双击地面让它自己走/);
-  assert.match(onboarding, /触屏长按约半秒/);
-  assert.match(onboarding, /轨迹|参考片段|行走、舞蹈/);
-  assert.match(onboarding, /按 Escape 可取消目标/);
-  assert.match(onboarding, /任何操作都会取消自动行走并立即接管/);
+  assert.match(onboarding, /双击地面，让它走过去/);
+  assert.match(onboarding, /长按地面半秒/);
+  assert.match(onboarding, /全身动作跟踪|参考动作/);
+  assert.match(onboarding, /按 Esc 取消/);
+  assert.match(onboarding, /手一推，自动行走立刻停/);
 });

@@ -1,0 +1,1126 @@
+contract: robot-policy-onnx
+contract_version: '1.1'
+package:
+  name: mini3-cuboi-four-motion-mengguwu
+  version: 1.0.0
+  interface_id: sha256:899330bc8c91be6fc2d2296d3048248f2f8731853dc999388c7c4fd4f5a93fe7
+  package_id: sha256:8f299657a13bcdcbe3d5be8a0fd1479132287eacc574485a409f2ba9f327a5af
+profile:
+  id: humanoid-motion-control
+  version: 1
+compatibility:
+  targets:
+  - id: mini3_v031
+    robot:
+      vendor: Zeroth
+      model: Mini3
+      revision: 0.3.1
+    control_interface:
+      id: com.zeroth0.mini3.joint_position
+      version: 1
+    joint_set: policy_joints
+runtime:
+  control_period_s: 0.02
+  reset:
+    recurrent_state: declared_initial_value
+    history: repeat_first_sample
+  tick:
+    sample_phase: before_inference
+joint_sets:
+  policy_joints:
+  - left_hip_pitch_joint
+  - left_hip_roll_joint
+  - left_hip_yaw_joint
+  - left_knee_pitch_joint
+  - left_ankle_pitch_joint
+  - left_ankle_roll_joint
+  - right_hip_pitch_joint
+  - right_hip_roll_joint
+  - right_hip_yaw_joint
+  - right_knee_pitch_joint
+  - right_ankle_pitch_joint
+  - right_ankle_roll_joint
+  - waist_yaw_joint
+  - left_shoulder_pitch_joint
+  - left_shoulder_roll_joint
+  - left_shoulder_yaw_joint
+  - left_elbow_pitch_joint
+  - right_shoulder_pitch_joint
+  - right_shoulder_roll_joint
+  - right_shoulder_yaw_joint
+  - right_elbow_pitch_joint
+artifacts:
+- id: policy
+  path: policy.onnx
+  format: onnx
+  sha256: sha256:a14c90e4f2f25832070f8bbd3d1892ca8e646bd85c10b8cc584a4fac1c512e44
+  size_bytes: 32322400
+graphs:
+  policy:
+    artifact: policy
+    inputs:
+    - name: obs_hist
+      dtype: float32
+      shape:
+      - 1
+      - 690
+      features:
+      - id: joint_position
+        offset: 0
+        size: 210
+        logical_axes:
+        - name: time
+          size: 10
+          order:
+          - '-9'
+          - '-8'
+          - '-7'
+          - '-6'
+          - '-5'
+          - '-4'
+          - '-3'
+          - '-2'
+          - '-1'
+          - '0'
+        - name: joint
+          size: 21
+          order: policy_joints
+        flatten_order: C
+        producer:
+          id: robot.joint-position-history
+          version: 1
+          parameters:
+            sampling_period_s: 0.02
+            relative_to: default
+            default_pose:
+            - -0.2
+            - 0.0
+            - 0.0
+            - 0.4
+            - -0.2
+            - 0.0
+            - -0.2
+            - 0.0
+            - 0.0
+            - 0.4
+            - -0.2
+            - 0.0
+            - 0.0
+            - 0.0
+            - 0.25
+            - 0.0
+            - 1.0
+            - 0.0
+            - -0.25
+            - 0.0
+            - 1.0
+            joint_set: policy_joints
+        semantics:
+          quantity: joint_position
+          unit: rad
+        temporal:
+          offsets:
+          - -9
+          - -8
+          - -7
+          - -6
+          - -5
+          - -4
+          - -3
+          - -2
+          - -1
+          - 0
+          unit: control_tick
+          order: listed
+          boundary: repeat_first_sample
+      - id: joint_velocity
+        offset: 210
+        size: 210
+        logical_axes:
+        - name: time
+          size: 10
+          order:
+          - '-9'
+          - '-8'
+          - '-7'
+          - '-6'
+          - '-5'
+          - '-4'
+          - '-3'
+          - '-2'
+          - '-1'
+          - '0'
+        - name: joint
+          size: 21
+          order: policy_joints
+        flatten_order: C
+        producer:
+          id: robot.joint-velocity-history
+          version: 1
+          parameters:
+            sampling_period_s: 0.02
+            joint_set: policy_joints
+        semantics:
+          quantity: joint_velocity
+          unit: rad/s
+        temporal:
+          offsets:
+          - -9
+          - -8
+          - -7
+          - -6
+          - -5
+          - -4
+          - -3
+          - -2
+          - -1
+          - 0
+          unit: control_tick
+          order: listed
+          boundary: repeat_first_sample
+      - id: body_angular_velocity
+        offset: 420
+        size: 30
+        logical_axes:
+        - name: time
+          size: 10
+          order:
+          - '-9'
+          - '-8'
+          - '-7'
+          - '-6'
+          - '-5'
+          - '-4'
+          - '-3'
+          - '-2'
+          - '-1'
+          - '0'
+        - name: xyz
+          size: 3
+          order:
+          - x
+          - y
+          - z
+        flatten_order: C
+        producer:
+          id: com.supermimic.robot.measured-body-angular-velocity-history
+          version: 1
+          parameters:
+            sampling_period_s: 0.02
+        semantics:
+          quantity: body_angular_velocity
+          unit: rad/s
+          frame: robot.base
+        temporal:
+          offsets:
+          - -9
+          - -8
+          - -7
+          - -6
+          - -5
+          - -4
+          - -3
+          - -2
+          - -1
+          - 0
+          unit: control_tick
+          order: listed
+          boundary: repeat_first_sample
+      - id: projected_gravity
+        offset: 450
+        size: 30
+        logical_axes:
+        - name: time
+          size: 10
+          order:
+          - '-9'
+          - '-8'
+          - '-7'
+          - '-6'
+          - '-5'
+          - '-4'
+          - '-3'
+          - '-2'
+          - '-1'
+          - '0'
+        - name: xyz
+          size: 3
+          order:
+          - x
+          - y
+          - z
+        flatten_order: C
+        producer:
+          id: com.supermimic.robot.measured-gravity-history
+          version: 1
+          parameters:
+            sampling_period_s: 0.02
+        semantics:
+          quantity: projected_gravity
+          unit: '1'
+          frame: robot.base
+        temporal:
+          offsets:
+          - -9
+          - -8
+          - -7
+          - -6
+          - -5
+          - -4
+          - -3
+          - -2
+          - -1
+          - 0
+          unit: control_tick
+          order: listed
+          boundary: repeat_first_sample
+      - id: previous_action
+        offset: 480
+        size: 210
+        logical_axes:
+        - name: time
+          size: 10
+          order:
+          - '-10'
+          - '-9'
+          - '-8'
+          - '-7'
+          - '-6'
+          - '-5'
+          - '-4'
+          - '-3'
+          - '-2'
+          - '-1'
+        - name: joint
+          size: 21
+          order: policy_joints
+        flatten_order: C
+        producer:
+          id: policy.previous-action-history
+          version: 1
+          parameters:
+            sampling_period_s: 0.02
+            initial_value: 0.0
+            value: raw_policy_output
+            joint_set: policy_joints
+        semantics:
+          quantity: previous_action
+          unit: '1'
+        temporal:
+          offsets:
+          - -10
+          - -9
+          - -8
+          - -7
+          - -6
+          - -5
+          - -4
+          - -3
+          - -2
+          - -1
+          unit: control_tick
+          order: listed
+          boundary: zeros
+    - name: ref_joint_position
+      dtype: float32
+      shape:
+      - 1
+      - 210
+      features:
+      - id: joint_position
+        offset: 0
+        size: 210
+        flatten_order: C
+        logical_axes:
+        - name: time
+          size: 10
+          order: temporal.offsets
+        - name: joint
+          size: 21
+          order:
+          - left_hip_pitch_joint
+          - left_hip_roll_joint
+          - left_hip_yaw_joint
+          - left_knee_pitch_joint
+          - left_ankle_pitch_joint
+          - left_ankle_roll_joint
+          - right_hip_pitch_joint
+          - right_hip_roll_joint
+          - right_hip_yaw_joint
+          - right_knee_pitch_joint
+          - right_ankle_pitch_joint
+          - right_ankle_roll_joint
+          - waist_yaw_joint
+          - left_shoulder_pitch_joint
+          - left_shoulder_roll_joint
+          - left_shoulder_yaw_joint
+          - left_elbow_pitch_joint
+          - right_shoulder_pitch_joint
+          - right_shoulder_roll_joint
+          - right_shoulder_yaw_joint
+          - right_elbow_pitch_joint
+        producer:
+          id: motion.joint-position-window
+          version: 1
+          parameters:
+            joint_set: policy_joints
+        semantics:
+          quantity: joint_position
+          unit: rad
+          frame: robot.logical
+        temporal:
+          offsets:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 8
+          - 9
+          - 10
+          unit: control_tick
+          order: listed
+          boundary: clamp
+        motion_binding:
+          source: mengguwu
+          channel: joint_position
+    - name: ref_joint_velocity
+      dtype: float32
+      shape:
+      - 1
+      - 210
+      features:
+      - id: joint_velocity
+        offset: 0
+        size: 210
+        flatten_order: C
+        logical_axes:
+        - name: time
+          size: 10
+          order: temporal.offsets
+        - name: joint
+          size: 21
+          order:
+          - left_hip_pitch_joint
+          - left_hip_roll_joint
+          - left_hip_yaw_joint
+          - left_knee_pitch_joint
+          - left_ankle_pitch_joint
+          - left_ankle_roll_joint
+          - right_hip_pitch_joint
+          - right_hip_roll_joint
+          - right_hip_yaw_joint
+          - right_knee_pitch_joint
+          - right_ankle_pitch_joint
+          - right_ankle_roll_joint
+          - waist_yaw_joint
+          - left_shoulder_pitch_joint
+          - left_shoulder_roll_joint
+          - left_shoulder_yaw_joint
+          - left_elbow_pitch_joint
+          - right_shoulder_pitch_joint
+          - right_shoulder_roll_joint
+          - right_shoulder_yaw_joint
+          - right_elbow_pitch_joint
+        producer:
+          id: motion.joint-velocity-window
+          version: 1
+          parameters:
+            joint_set: policy_joints
+        semantics:
+          quantity: joint_velocity
+          unit: rad/s
+          frame: robot.logical
+        temporal:
+          offsets:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 8
+          - 9
+          - 10
+          unit: control_tick
+          order: listed
+          boundary: clamp
+        motion_binding:
+          source: mengguwu
+          channel: joint_velocity
+    - name: ref_root_position
+      dtype: float32
+      shape:
+      - 1
+      - 30
+      features:
+      - id: root_position
+        offset: 0
+        size: 30
+        flatten_order: C
+        logical_axes:
+        - name: time
+          size: 10
+          order: temporal.offsets
+        - name: xyz
+          size: 3
+          order:
+          - x
+          - y
+          - z
+        producer:
+          id: motion.root-position-window-local
+          version: 1
+        semantics:
+          quantity: position
+          unit: m
+          frame: world
+        temporal:
+          offsets:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 8
+          - 9
+          - 10
+          unit: control_tick
+          order: listed
+          boundary: clamp
+        motion_binding:
+          source: mengguwu
+          channel: root_position
+          anchor:
+            mode: world
+    - name: ref_root_orientation
+      dtype: float32
+      shape:
+      - 1
+      - 48
+      features:
+      - id: root_orientation
+        offset: 0
+        size: 48
+        flatten_order: C
+        logical_axes:
+        - name: time
+          size: 12
+          order: temporal.offsets
+        - name: rotation_component
+          size: 4
+          order:
+          - w
+          - x
+          - y
+          - z
+        producer:
+          id: motion.root-orientation-window-body
+          version: 1
+        semantics:
+          quantity: orientation
+          unit: '1'
+          frame: world
+          representation:
+            type: quaternion
+            component_order: wxyz
+            direction: reference_to_anchor
+        temporal:
+          offsets:
+          - 0
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 8
+          - 9
+          - 10
+          - 11
+          unit: control_tick
+          order: listed
+          boundary: clamp
+        motion_binding:
+          source: mengguwu
+          channel: root_orientation
+          anchor:
+            mode: world
+    - name: ref_root_linear_velocity
+      dtype: float32
+      shape:
+      - 1
+      - 30
+      features:
+      - id: root_linear_velocity
+        offset: 0
+        size: 30
+        flatten_order: C
+        logical_axes:
+        - name: time
+          size: 10
+          order: temporal.offsets
+        - name: xyz
+          size: 3
+          order:
+          - x
+          - y
+          - z
+        producer:
+          id: motion.root-linear-velocity-window-local
+          version: 1
+        semantics:
+          quantity: linear_velocity
+          unit: m/s
+          frame: world
+        temporal:
+          offsets:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 8
+          - 9
+          - 10
+          unit: control_tick
+          order: listed
+          boundary: clamp
+        motion_binding:
+          source: mengguwu
+          channel: root_linear_velocity
+          anchor:
+            mode: world
+    outputs:
+    - name: raw_action
+      dtype: float32
+      shape:
+      - 1
+      - 21
+execution:
+  stages:
+  - id: policy
+    graph: policy
+  connections: []
+  state: []
+outputs:
+- id: joint_position_target
+  source:
+    graph: policy
+    tensor: raw_action
+  target:
+    interface: com.zeroth0.mini3.joint_position
+    field: position
+    unit: rad
+    joint_set: policy_joints
+  transforms:
+  - op: affine
+    scale: 0.25
+    offset:
+    - -0.2
+    - 0.0
+    - 0.0
+    - 0.4
+    - -0.2
+    - 0.0
+    - -0.2
+    - 0.0
+    - 0.0
+    - 0.4
+    - -0.2
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.25
+    - 0.0
+    - 1.0
+    - 0.0
+    - -0.25
+    - 0.0
+    - 1.0
+tests:
+- id: dance_hold_reset
+  kind: motion_replay
+  ticks: 1990
+  reset_ticks:
+  - 1982
+  tolerance:
+    absolute: 0.0001
+    relative: 0
+  inputs:
+    path: tests/dance_hold_reset_inputs.npz
+    size_bytes: 537071
+    sha256: sha256:1cd93498d3e35bfb32e8c20d24362b159387339ff4e126808fe5a1d9df67a4d1
+  expected:
+    path: tests/dance_hold_reset_expected.npz
+    size_bytes: 543706
+    sha256: sha256:02350ca60cd1db65f9405aa370a42add949297e3db12df6af7995bf4288c5845
+extensions:
+  com.supermimic.mini3:
+    version: 1
+    task: dance
+    history: 10
+    future_frames: 10
+    control:
+      joint_names:
+      - left_hip_pitch_joint
+      - left_hip_roll_joint
+      - left_hip_yaw_joint
+      - left_knee_pitch_joint
+      - left_ankle_pitch_joint
+      - left_ankle_roll_joint
+      - right_hip_pitch_joint
+      - right_hip_roll_joint
+      - right_hip_yaw_joint
+      - right_knee_pitch_joint
+      - right_ankle_pitch_joint
+      - right_ankle_roll_joint
+      - waist_yaw_joint
+      - left_shoulder_pitch_joint
+      - left_shoulder_roll_joint
+      - left_shoulder_yaw_joint
+      - left_elbow_pitch_joint
+      - right_shoulder_pitch_joint
+      - right_shoulder_roll_joint
+      - right_shoulder_yaw_joint
+      - right_elbow_pitch_joint
+      default_pos:
+      - -0.2
+      - 0.0
+      - 0.0
+      - 0.4
+      - -0.2
+      - 0.0
+      - -0.2
+      - 0.0
+      - 0.0
+      - 0.4
+      - -0.2
+      - 0.0
+      - 0.0
+      - 0.0
+      - 0.25
+      - 0.0
+      - 1.0
+      - 0.0
+      - -0.25
+      - 0.0
+      - 1.0
+      kp:
+      - 60.0
+      - 45.0
+      - 45.0
+      - 60.0
+      - 50.0
+      - 45.0
+      - 60.0
+      - 45.0
+      - 45.0
+      - 60.0
+      - 50.0
+      - 45.0
+      - 45.0
+      - 30.0
+      - 30.0
+      - 30.0
+      - 30.0
+      - 30.0
+      - 30.0
+      - 30.0
+      - 30.0
+      kd:
+      - 4.5
+      - 4.0
+      - 4.0
+      - 4.5
+      - 1.2
+      - 1.2
+      - 4.5
+      - 4.0
+      - 4.0
+      - 4.5
+      - 1.2
+      - 1.2
+      - 4.0
+      - 2.0
+      - 2.0
+      - 2.0
+      - 2.0
+      - 2.0
+      - 2.0
+      - 2.0
+      - 2.0
+      effort_limit:
+      - 55.0
+      - 25.0
+      - 25.0
+      - 55.0
+      - 50.0
+      - 50.0
+      - 55.0
+      - 25.0
+      - 25.0
+      - 55.0
+      - 50.0
+      - 50.0
+      - 25.0
+      - 10.0
+      - 10.0
+      - 10.0
+      - 10.0
+      - 10.0
+      - 10.0
+      - 10.0
+      - 10.0
+      motor_types:
+        left_hip_pitch_joint: 55d
+        left_hip_roll_joint: 25d
+        left_hip_yaw_joint: 25d
+        left_knee_pitch_joint: 55d
+        left_ankle_pitch_joint: 25d
+        left_ankle_roll_joint: 25d
+        right_hip_pitch_joint: 55d
+        right_hip_roll_joint: 25d
+        right_hip_yaw_joint: 25d
+        right_knee_pitch_joint: 55d
+        right_ankle_pitch_joint: 25d
+        right_ankle_roll_joint: 25d
+        waist_yaw_joint: 25d
+        left_shoulder_pitch_joint: 10d
+        left_shoulder_roll_joint: 10d
+        left_shoulder_yaw_joint: 10d
+        left_elbow_pitch_joint: 10d
+        right_shoulder_pitch_joint: 10d
+        right_shoulder_roll_joint: 10d
+        right_shoulder_yaw_joint: 10d
+        right_elbow_pitch_joint: 10d
+      control_dt: 0.02
+      simulation_dt: 0.002
+      action_scale: 0.25
+      ankle_motor_torque_limit: 25.0
+      response_enabled: false
+      tn_enabled: true
+      kt_enabled: false
+      passive:
+        joint_armature:
+        - 0.04654
+        - 0.02649
+        - 0.02649
+        - 0.04654
+        - 0.05
+        - 0.05
+        - 0.04654
+        - 0.02649
+        - 0.02649
+        - 0.04654
+        - 0.05
+        - 0.05
+        - 0.02649
+        - 0.004
+        - 0.004
+        - 0.004
+        - 0.004
+        - 0.004
+        - 0.004
+        - 0.004
+        - 0.004
+        joint_frictionloss:
+        - 0.477
+        - 0.53
+        - 0.53
+        - 0.477
+        - 0.7
+        - 0.7
+        - 0.477
+        - 0.53
+        - 0.53
+        - 0.477
+        - 0.7
+        - 0.7
+        - 0.53
+        - 0.35
+        - 0.35
+        - 0.35
+        - 0.35
+        - 0.35
+        - 0.35
+        - 0.35
+        - 0.35
+        joint_damping:
+        - 0.25
+        - 0.25
+        - 0.25
+        - 0.25
+        - 0.1
+        - 0.1
+        - 0.25
+        - 0.25
+        - 0.25
+        - 0.25
+        - 0.1
+        - 0.1
+        - 0.25
+        - 0.25
+        - 0.25
+        - 0.25
+        - 0.25
+        - 0.25
+        - 0.25
+        - 0.25
+        - 0.25
+        foot_friction: 0.95
+        foot_solref:
+        - 0.0225
+        - 1.25
+    robot:
+      name: mini3_v031
+      vendor: Zeroth
+      model: Mini3
+      revision: 0.3.1
+      mjcf_sha256: 6282f4e7aa413901188ce6088add19b410c005695dfcc2fb8608bd7d4d54acfb
+      asset_tree_sha256: cd06caca79508c477849b2c13cb5a363a6c860803b3be855f58993b83d354ec7
+    training:
+      imu_delay_enabled: true
+      motor_delay_enabled: true
+      walk: null
+    motion:
+      library_fp16: true
+      quaternion_normalization: false
+      source_layout:
+      - root_position_world_3
+      - root_quaternion_wxyz_4
+      - joint_position_21
+      - root_linear_velocity_world_3
+      - root_angular_velocity_world_3
+      - joint_velocity_21
+      quantization: round to float16 then cast float32 before all feature calculations
+      heading: yaw extracted from quantized WXYZ quaternion; yaw-only quaternion is normalized
+      sample_alignment: goal at tick t selects reference t+1 through t+future_frames; clamp at clip end
+      file_binding:
+        clock_hz: 50
+        angular_velocity: shortest-arc centered world quaternion difference over 0.04 s
+        reference_precision: round raw logical state channels to fp16 then restore fp32 before Cuboi goal
+          features
+        layout: reference preparation is inside the graph; feed the five declared standard channels
+    producer_semantics:
+      com.supermimic.robot.measured-body-angular-velocity-history:
+        input: measured body-axis angular-velocity vector after sensor latency
+        unit: rad/s
+        operation: copy sampled vectors in listed tick order without frame conversion
+        reset: repeat first valid sensor sample
+        frame: robot.base
+      com.supermimic.robot.measured-gravity-history:
+        input: measured projected gravity vector after sensor latency
+        unit: '1'
+        operation: copy sampled vectors in listed tick order without normalization
+        reset: repeat first valid sensor sample
+        frame: robot.base
+        sensor_interpolation: linear interpolation of neighboring delayed gravity vectors may change their
+          norm
+      com.supermimic.motion.joint-position-relative-window:
+        input: reference logical joint positions
+        unit: rad
+        operation: subtract declared default_pose elementwise
+        order: time then policy_joints
+        boundary: clamp within selected clip
+      com.supermimic.motion.gravity-window:
+        input: reference world-from-body WXYZ quaternion
+        unit: '1'
+        frame: motion.reference_body
+        operation: inverse quaternion cross-product rotation of world gravity [0,0,-1]
+        quaternion_normalization: false
+        order: time then xyz
+        boundary: clamp within selected clip
+      com.supermimic.motion.body-angular-velocity-window:
+        input: reference world-frame angular velocity and world-from-body WXYZ quaternion
+        unit: rad/s
+        frame: motion.reference_body
+        operation: inverse quaternion cross-product rotation
+        quaternion_normalization: false
+        order: time then xyz
+        boundary: clamp within selected clip
+      com.supermimic.motion.root-height-window:
+        input: reference world position
+        unit: m
+        frame: world
+        operation: select z component
+        order: listed time
+        boundary: clamp within selected clip
+      com.supermimic.command.linear-velocity:
+        input: current required operator or controller command
+        unit: m/s
+        frame: robot.heading
+        operation: copy forward and left components
+        order:
+        - forward
+        - left
+        reset: runtime supplies an explicit command
+        fallback: forbidden
+      com.supermimic.command.yaw-rate:
+        input: current required operator or controller yaw-rate command
+        unit: rad/s
+        frame: world
+        operation: copy counterclockwise angular rate about positive z
+        order:
+        - yaw_rate
+        reset: runtime supplies an explicit command
+        fallback: forbidden
+provenance:
+  source_revision: 31ad2343bb960bdcc402bf6854c3a3d60d1f5a87
+  source_dirty: false
+  source_tree_sha256: 3a6ddc25f9b324afdeb30e53d8ae649627b681b9377e0f993297e3db39aa6357
+  source_files:
+    src/supermimic/sim2sim/export_robot_policy.py: 6e7a15616720274a1e771e67f54d8292ec8d8a468edc8d308e5f222d98a22cdc
+    src/supermimic/__init__.py: 125f22c257d97507d23ebfb893b5afc51031273f46c9dbbc079800df93064111
+    src/supermimic/config.py: e5ebd11d359acc5c9a9286ebb907830601be862bc31729747c8e69976a803444
+    src/supermimic/data/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    src/supermimic/data/mini3_dance.py: 4eeb8b9353af15f7fb53ca365ff96ba4a7ec4344d03340cb0a899cf09981c669
+    src/supermimic/data/motion_convert.py: 324736060de29ddc71f430abadad13bb7a2c2b301430cac8521598abf9b376d8
+    src/supermimic/data/packed_library.py: b856f7fc490bf7ce1038ee37bbbb1511a823231e0586af1348aef3a955191e6a
+    src/supermimic/data/recorder.py: da9c83b82cc784a5041b59c58a92b7ced76ecad144aad5cfb22312b3bb2c1bc7
+    src/supermimic/data/replay_buffer.py: 461a0b4c0de2425e44cdbdcf5bb19109727384cd5b6ccd537d12d442ae9720f8
+    src/supermimic/envs/__init__.py: b36abb114ec085e37e921d06dd92dee004151f73bccb24fdf59bccf990e15804
+    src/supermimic/envs/actions.py: 1aff867e972ba837cc66f61dced65aefc7a16430b21a9520c7a23423e7c97c24
+    src/supermimic/envs/delays.py: e1a9584d6ef1b58fc726be27a02b414c81ed8516f35fc49fd6ac518644658658
+    src/supermimic/envs/domain_randomization.py: f682bf666f4e177b8d9a7cede263a6ccfa9dcda1a80c3d7d3bb5822896e40168
+    src/supermimic/envs/mdp/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    src/supermimic/envs/mdp/commands.py: 4032ca1c66514bb7c54c83f719e891f4f591be4be598a6c27b37332ee2c16ccf
+    src/supermimic/envs/mdp/motion_library.py: efb66db5b288beb0f3059a016a32af11cc41d86f7e8aedd3092060b7adb21ce4
+    src/supermimic/envs/mdp/observations.py: 7783bc1715269b4c011a2492557716e2ed59a7de7869452a64d748c6e1e94cea
+    src/supermimic/envs/mdp/rewards.py: 34f53e7164097427b93cb5da7cdea755597b61a4ae389801eea6ddf7401a7407
+    src/supermimic/envs/mdp/terminations.py: 6335cfe6995b69b3b38d3441b7caca8156bd3b7643d2b2d6691b22276cb7a9b0
+    src/supermimic/envs/mdp/velocity_command.py: 0230f9129f62d8ecf67b08b74bed58533f611c2a1687eb34bea489484c12b66c
+    src/supermimic/envs/mdp/walk_diagnostics.py: 1dd9800e8b4eaefac0cd60e39a014d69e1cbc23af4991b748432852adc21f8ac
+    src/supermimic/envs/sim_context.py: 7be64404af05ef96ad737412cb7a7e2aa13ea5eb78557af6541eb139588f3dd8
+    src/supermimic/envs/state_io.py: 1f3881e85bdbd02a44f2b29603fbdb1c52afe00ccbf98aa7f5a54c5d4bff9184
+    src/supermimic/envs/tracking_env_cfg.py: 7a66024cbdee659d58cc407f6d1baf81497a9790632de631b634b74887dc7fe2
+    src/supermimic/envs/walk_env_cfg.py: 0f9009d9d9943680ef92f28a37ab8570948320897cafe227e57d5d76e0c6c2a8
+    src/supermimic/envs/walk_push.py: 1a912ecea12e3f6c563761f535cd3aa9d1fce41aaaf6ef33ac88c476565afc62
+    src/supermimic/eval/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    src/supermimic/eval/benchmark.py: 44c50c2e562d47a9a248349a8daae87531b84246161ff27613dfe84020b802ff
+    src/supermimic/imagination/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    src/supermimic/imagination/compiled.py: 83be5834e305714deb37d04cca08087ce7f8fe31981b95060f7a5ec4377f4be0
+    src/supermimic/imagination/objective.py: 192b1fc0082b29978db0630c050bf26ff731863510d2510afd90be8839dd676d
+    src/supermimic/imagination/policy_trainer.py: 9b6c2e77620e37c17d50840942ea737a39be9eb3af0edb645347334b720c1b89
+    src/supermimic/imagination/rollout.py: 5acbbfd1ef7a6c79a6eff37c24bbebfc019e38a6d2ded9cced152c5f8efeef03
+    src/supermimic/imagination/walk_rollout.py: 03b969408bb63ed558f2f9c2c76466bf2590d37034a6ae50e901f81dd544ce9c
+    src/supermimic/kinematics/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    src/supermimic/kinematics/g1_fk.py: 4635eea9db60cc1f0541a1ed480986392984dbf8e83802775bb3d53665a91657
+    src/supermimic/kinematics/rotations.py: e4120edd12b5fdf97a1927a6d4a14b392d2d2736308bb473f6ffa89219aa0c47
+    src/supermimic/mini3/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    src/supermimic/mini3/checkpoint.py: 6f70be936ab03ac098de366b2c1fb2d1b494529e8090656784277299ddc2cd45
+    src/supermimic/mini3/checkpoint_migration.py: e3fdcb247770f8e14781f08a6432249370c815f2554a31a6e57a2df313de6fd6
+    src/supermimic/mini3/dynamics_contract.py: 8657f2f0897963ac9a4ec9518c7752f2731b9513d28ce2831c410b9263e6fc99
+    src/supermimic/mini3/mjlab_robot.py: c926f81b9f125568a0441ad1d41466e004eb5c18a7aa8eafeafb855fdbd010d6
+    src/supermimic/mini3/motor.py: 3c583cf21d4340bf442ad5b26099c24923423cf10860efc8d19c5f74d8ced4b1
+    src/supermimic/mini3/reference_numpy.py: 5d2ddf5d31cdd3fd5c90b99457ea3bbd8d65770f6d6aebef8babb933ae082b42
+    src/supermimic/mini3/spec.py: 4a7eac8601c1e5ff60048b149af029746cfc3b8c9684db49327c2abdc2bed7c6
+    src/supermimic/policy/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    src/supermimic/policy/nets.py: 9943d07f3a82ca24b9460538cbc4828d806fc5c5040fec52676a308c4e0f51e2
+    src/supermimic/policy/symmetry.py: ba7a3fc68c9c4b63a049730b439bd487228392ac9aa511595a887fe38baf4d93
+    src/supermimic/scripts/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    src/supermimic/scripts/train.py: 8afeeda3739bf2200b9bdf7b148442de19b1a0d07689a475734ae5ef744d72f2
+    src/supermimic/sim2sim/__init__.py: a1f9edb36843d7d0a5b620cddf5e7c8283036392236157ca413a9539b27eda31
+    src/supermimic/sim2sim/contract_manifest.py: 1c0f2ae274c39387468ba9e8c1d9795f9450bb04115d43505765fd63330a8528
+    src/supermimic/sim2sim/contract_policy.py: b9e8b58ecc9a64a00bb1d0e157dc65eb251ff239c4a183492bafd615782162cd
+    src/supermimic/sim2sim/controls.py: 4c1c00d62c20724519388e272d7060c242cd51f7a31ba06d9e10253f1a38309e
+    src/supermimic/sim2sim/physics.py: 9e2c72159508809f2388ece0f4a64e134391d3d458b11010c421708abeaa430e
+    src/supermimic/sim2sim/policy.py: 712a844102b0b603e362a00068545d576cd4fee0ce70a2c0dd4033383fde86ce
+    src/supermimic/sim2sim/producer_conformance.py: c1027095fcf996eae26c0365a889b62cd63d785eb541e258d503a2aa6dc7a432
+    src/supermimic/sim2sim/viewer.py: 50fa55ba63eaefab83d2af595cfd05c853ac54a1b8579d131ece5304cdc97ab8
+    src/supermimic/tasks/__init__.py: 6fe18da99dbac0605220c56d7846f917a5870f3538be29767c35fd1018436883
+    src/supermimic/tasks/walk.py: fb0c8452774da94335b95bfd35476eb9fe6a951fcdbec1750d31631264c64ea8
+    src/supermimic/tasks/walk_aux.py: aef3864697b98f9be9987dd506b182ef04d8c9a5529ad2561dea2f12e6771e26
+    src/supermimic/tasks/walk_push.py: 2cb38de17fd8433298d0b330fe676f7acdd5c8f953bf6e5e41062baf2d4435e6
+    src/supermimic/training/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    src/supermimic/training/distributed.py: ebf2d6d37ce6102f55941c0ab328c9deb4021964c46f7bd35a8bc1bb767f5a21
+    src/supermimic/training/export.py: b3b02ff9cb3ba011a5f444b33ae18016444c491d66de77a78ef2fec44c2ee4c3
+    src/supermimic/training/loop.py: c6e6d8caaffb726178a6ec9fe7db1d37c4edfad9492aaa8d4b8db2a1c2c694f7
+    src/supermimic/training/schedule.py: 3848bc4432d6f87bc81d93660dff0cbe7491122f4f0413c42808be27cef6c2ee
+    src/supermimic/world_model/__init__.py: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    src/supermimic/world_model/dynamics.py: 1e5f76ad5ca31fed8a5cf19bc95550009b2721014a867db50f4dbb063df43d79
+    src/supermimic/world_model/heads.py: f151c9377719e6e54b1fb5df2f4326224d085fea0f28c41e2a7d675f97085e34
+    src/supermimic/world_model/state_spec.py: 0ddd59397fe6a948e246a6a1d0dfa460bc327831990b210308023be04aab607c
+    src/supermimic/world_model/walk_auxiliary.py: 363e6fbbb5d557a1490b230a2ebc94e27c3ce0ae01423ea8d0cd38460bc7370f
+    src/supermimic/world_model/walk_heads.py: 8482ce828ad8c545c955a6fd234f7f0917b7c0368083d849588b435a1835cf2d
+    src/supermimic/world_model/wm_trainer.py: 36e0e8c4c23bb6a32b0f0a2d763bc8f44c78b2e3e7153063d0df72d15a2b74cb
+    src/supermimic/world_model/world_model.py: 68194c10dea0e3babe8f9f2c50742d515c4bfcce93f1cae94e4c7566137d6260
+  exporter_sha256: 6e7a15616720274a1e771e67f54d8292ec8d8a468edc8d308e5f222d98a22cdc
+  checkpoint_name: ckpt_latest.pt
+  checkpoint_sha256: 6457f91e3f63b6df17fb897fd42edc56b49c9ed34cc2f546f1edd6f4ba69fbce
+  iteration: 29289
+  num_updates: 11700
+  policy_updated: true
+  control_sha256: 3e560a4c984023ca9664d2029223a46a8fd7bf6e65c9ef4f508bf24da062c635
+  resolved_policy_config:
+    encoder_hidden:
+    - 2048
+    - 1024
+    - 512
+    - 256
+    decoder_hidden:
+    - 2048
+    - 1024
+    - 512
+    - 256
+    latent_dim: 32
+    history: 10
+    obs_term_scale:
+    - 1.0
+    - 5.0
+    - 2.0
+    - 1.0
+    - 1.0
+    goal_term_scale:
+    - 1.0
+    - 5.0
+    - 1.0
+    - 2.0
+    - 1.0
+    - 1.0
+    decoder_last_gain: 0.01
+    goal_dim: 520
+    goal_type: motion
+    velocity_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+  robot_identity_source: export-time local Mini3 assets; historical checkpoints do not store asset hashes
+  v10_actor_sha256: 904efb6cc351116d367bead13da1b8132c0127fba382f8cdb75c6bd501d1b969
+  file_binding_exporter_sha256: 8b3669ed294d3bbef9ea24a7f109c72be05b5161856e21e8e2df11f228cd35fe
+  motion_npz_sha256: d4f51b25cce2c08238fb68256e4b66d8583834177ee88f73b63177fc57478145
+capabilities:
+- dance
+motion:
+  resources:
+  - id: mengguwu
+    path: motions/mengguwu.npz
+    format: npz
+    sha256: sha256:d4f51b25cce2c08238fb68256e4b66d8583834177ee88f73b63177fc57478145
+    size_bytes: 351641
+    frames: 1979
+    sample_period_s: 0.02
+    joint_set: policy_joints
+    channels:
+      joint_position: joint_position
+      joint_velocity: joint_velocity
+      root_position: root_position
+      root_orientation: root_orientation
+      root_linear_velocity: root_linear_velocity
+  sources:
+  - id: mengguwu
+    resource: mengguwu
+    alignment:
+      mode: none
+    playback:
+      start_time_s: 0.0
+      speed: 1.0
+      end_behavior: hold

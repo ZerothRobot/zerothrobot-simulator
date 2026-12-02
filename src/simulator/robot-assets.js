@@ -17,6 +17,8 @@ import { parseMeshPack } from "./mesh-pack.js";
 import { stripVisualMeshes } from "./physics-xml.js";
 import { robots } from "./config.js";
 import appearanceManifest from "./appearances.json";
+import { PartPaint, shaderUniforms } from "./appearance-paint.js";
+import { ruleMaterial } from "./appearance-rules.js";
 
 const robotCache = new Map();
 
@@ -25,6 +27,7 @@ const robotCache = new Map();
 // 构建时不依赖兄弟仓库。
 export const APPEARANCE_SKINS = appearanceManifest.skins;
 export const DEFAULT_APPEARANCE = appearanceManifest.default;
+// 配色规则在着色器里逐片元求值（appearance-rules.js），这里只按连杆把规则装进材质。
 const SKIN_BY_ID = new Map(APPEARANCE_SKINS.map((skin) => [skin.id, skin]));
 export function appearanceSkin(key) {
   // 允许直接传入外观对象：调色台预览与「导入外观」都走这条路径。
@@ -83,11 +86,8 @@ function groupEntry(skin, link) {
   return skin.groups?.body;
 }
 
-// 分区色块缓存：同一几何体可能被左右对称的多个连杆共用，
-// 不同配色时必须先克隆，避免互相污染。
-const blockCache = new WeakMap();
-
 // 按连杆解析配色：parts[link] 优先，否则取语义组；accents 是整件覆盖的简写。
+// 必须把 blocks / regions / decals 一起透传——漏掉任何一项都表现为"某个功能完全不生效"。
 function resolvePart(skin, link) {
   const accent = skin.accents?.[link] || Object.entries(skin.accents || {})
     .find(([key]) => key.toLowerCase() === String(link).toLowerCase())?.[1];
@@ -103,258 +103,28 @@ function resolvePart(skin, link) {
 }
 
 function setFlat(mesh, color) {
-  if (mesh.material.vertexColors) {
-    // 从"有分区"切回"纯色"：材质必须换回不带顶点色的版本，否则旧色块还会显示。
+  if (mesh.material?.userData?.ruleKey) {
+    // 从"有规则"切回"纯色"：必须换回普通材质，否则着色器还在按规则求值。
+    const previous = mesh.material;
     mesh.material = new THREE.MeshStandardMaterial({
       color: new THREE.Color(color), roughness: .62, metalness: .12, flatShading: true,
     });
+    previous.dispose();
     return;
   }
   mesh.material.color.set(color);
 }
 
-// 硬边界分区：按三角形质心落在哪个块里整片换色。多色打印就是这种边界，没有渐变。
-function paintBlocks(mesh, part) {
-  const signature = JSON.stringify([part.color, part.blocks, part.regions, part.decals]);
-  let geometry = mesh.geometry;
-  if (blockCache.has(geometry) && blockCache.get(geometry) !== signature) {
-    geometry = geometry.clone();
-    mesh.geometry = geometry;
-  }
-  if (blockCache.get(geometry) === signature) {
-    if (!mesh.material.vertexColors) {
-      mesh.material = mesh.material.clone();
-      mesh.material.vertexColors = true;
-    }
-    mesh.material.color.set(0xffffff);
-    return;
-  }
-
-  // 索引几何体在共享顶点处无法切硬边界，先展开成非索引（只有带分区的零件才付这个代价）。
-  if (geometry.index) {
-    geometry = geometry.toNonIndexed();
-    geometry.computeBoundingBox();
-    mesh.geometry = geometry;
-  }
-  const position = geometry.attributes?.position;
-  if (!position) return;
+// 硬边界图案/色块：规则的解析形式在 appearance-paint.js，颜色的求值在着色器里
+// （appearance-rules.js）。不再往几何上烘顶点色——颜色边界是解析曲线，
+// 换皮肤也不重建几何。导出端用同一条边界去切几何，参数同源。
+function applyRules(mesh, part) {
+  const geometry = mesh.geometry;
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   const box = geometry.boundingBox;
-  const base = new THREE.Color(part.color);
-  const blocks = (part.blocks || []).map((block) => ({
-    axis: block.axis,
-    from: block.from,
-    to: block.to,
-    color: new THREE.Color(block.color),
-  }));
-  // 体积区域：盒/球/柱，坐标是该零件包围盒归一化到 -0.5~0.5 后的位置。
-  // 比色带灵活，能单独给肩甲、护膝、脚掌这类"零件内的一块"上色。
-  const regions = (part.regions || []).map((region) => ({
-    type: region.type || "box",
-    axis: region.axis || "z",
-    center: region.center || [0, 0, 0],
-    size: region.size || [0.6, 0.6, 0.6],
-    radius: region.radius ?? 0.28,
-    height: region.height ?? 1,
-    color: new THREE.Color(region.color),
-  }));
-  const insideRegion = (region, n) => {
-    const [cx, cy, cz] = region.center;
-    const [dx, dy, dz] = [n.x - cx, n.y - cy, n.z - cz];
-    if (region.type === "sphere") return Math.hypot(dx, dy, dz) <= region.radius;
-    if (region.type === "cylinder") {
-      const radial = region.axis === "x" ? Math.hypot(dy, dz) : region.axis === "y" ? Math.hypot(dx, dz) : Math.hypot(dx, dy);
-      const axial = region.axis === "x" ? dx : region.axis === "y" ? dy : dz;
-      return radial <= region.radius && Math.abs(axial) <= region.height / 2;
-    }
-    const half = [region.size[0] / 2, region.size[1] / 2, region.size[2] / 2];
-    return Math.abs(dx) <= half[0] && Math.abs(dy) <= half[1] && Math.abs(dz) <= half[2];
-  };
-  const span = {
-    x: Math.max(1e-6, box.max.x - box.min.x),
-    y: Math.max(1e-6, box.max.y - box.min.y),
-    z: Math.max(1e-6, box.max.z - box.min.z),
-  };
-  const min = { x: box.min.x, y: box.min.y, z: box.min.z };
-  // 表面图案：直接把贴片形状投到零件表面，给落在范围内的三角形换色（不新增几何）。
-  const decals = (part.decals || []).map((decal) => {
-    const [uAxis, vAxis] = DECAL_AXES[decal.axis] || DECAL_AXES.z;
-    const sign = decal.side === "-" ? -1 : 1;
-    const face = sign > 0 ? box.max[decal.axis] : box.min[decal.axis];
-    const baseSize = Math.min(span[uAxis], span[vAxis]);
-    const sizeU = baseSize * (decal.size ?? 0.2) / span[uAxis];
-    const sizeV = decal.aspect ? sizeU * span[uAxis] / (span[vAxis] * decal.aspect) : sizeU * span[uAxis] / span[vAxis];
-    return {
-      shape: decal.shape || "circle",
-      sign,
-      axis: decal.axis,
-      uAxis,
-      vAxis,
-      face,
-      depthLimit: span[decal.axis] * 0.14,
-      u: decal.u ?? 0,
-      v: decal.v ?? 0,
-      radiusU: sizeU / 2,
-      radiusV: sizeV / 2,
-      inner: decal.inner ?? 0.62,
-      color: new THREE.Color(decal.color),
-    };
-  });
-  const insideDecal = (decal, c, n) => {
-    if (Math.abs(c[decal.axis] - decal.face) > decal.depthLimit) return false;
-    const du = (n[decal.uAxis] - decal.u) / Math.max(1e-6, decal.radiusU);
-    const dv = (n[decal.vAxis] - decal.v) / Math.max(1e-6, decal.radiusV);
-    const distance = Math.hypot(du, dv);
-    if (decal.shape === "ring") return distance <= 1 && distance >= decal.inner;
-    if (decal.shape === "square" || decal.shape === "bar") return Math.abs(du) <= 1 && Math.abs(dv) <= 1;
-    return distance <= 1;
-  };
-  const attribute = new Float32Array(position.count * 3);
-  for (let i = 0; i < position.count; i += 3) {
-    const centroid = {
-      x: (position.getX(i) + position.getX(i + 1) + position.getX(i + 2)) / 3,
-      y: (position.getY(i) + position.getY(i + 1) + position.getY(i + 2)) / 3,
-      z: (position.getZ(i) + position.getZ(i + 1) + position.getZ(i + 2)) / 3,
-    };
-    let color = base;
-    const n = {
-      x: (centroid.x - min.x) / span.x - 0.5,
-      y: (centroid.y - min.y) / span.y - 0.5,
-      z: (centroid.z - min.z) / span.z - 0.5,
-    };
-    // 表面图案 > 体积区域 > 色带 > 底色。
-    const decal = decals.find((entry) => insideDecal(entry, centroid, n));
-    const region = decal ? null : regions.find((entry) => insideRegion(entry, n));
-    if (decal) {
-      color = decal.color;
-    } else if (region) {
-      color = region.color;
-    } else {
-      for (const block of blocks) {
-        const t = (centroid[block.axis] - min[block.axis]) / span[block.axis];
-        if (t >= block.from && t <= block.to) { color = block.color; break; }
-      }
-    }
-    for (let v = 0; v < 3; v += 1) {
-      attribute[(i + v) * 3] = color.r;
-      attribute[(i + v) * 3 + 1] = color.g;
-      attribute[(i + v) * 3 + 2] = color.b;
-    }
-  }
-  geometry.setAttribute("color", new THREE.BufferAttribute(attribute, 3));
-  blockCache.set(geometry, signature);
-  if (!mesh.material.vertexColors) {
-    mesh.material = mesh.material.clone();
-    mesh.material.vertexColors = true;
-  }
-  mesh.material.color.set(0xffffff);
-}
-
-// ---------- 贴片图形（圆/环/方/条） ----------
-// 贴在零件表面的简单几何，独立上色：用来做反应炉、徽标、警示条这类"无厚度图案"。
-// 仿真里是浮起 thickness 的薄面；3MF 里会导出成实体薄片。
-const DECAL_GROUPS = new WeakMap();
-const DECAL_AXES = {
-  // 法向轴: [面内横向轴, 面内纵向轴]
-  x: ["y", "z"],
-  y: ["x", "z"],
-  z: ["x", "y"],
-};
-
-function disposeDecals(linkNode) {
-  const existing = DECAL_GROUPS.get(linkNode);
-  if (!existing) return;
-  existing.traverse((node) => {
-    if (!node.isMesh) return;
-    node.geometry.dispose();
-    node.material.dispose();
-  });
-  linkNode.remove(existing);
-  DECAL_GROUPS.delete(linkNode);
-}
-
-function localBoxOf(linkNode) {
-  linkNode.updateWorldMatrix(true, true);
-  const world = new THREE.Box3().setFromObject(linkNode);
-  if (world.isEmpty()) return null;
-  const inverse = new THREE.Matrix4().copy(linkNode.matrixWorld).invert();
-  const corner = new THREE.Vector3();
-  const box = new THREE.Box3();
-  for (const x of [world.min.x, world.max.x]) {
-    for (const y of [world.min.y, world.max.y]) {
-      for (const z of [world.min.z, world.max.z]) {
-        box.expandByPoint(corner.set(x, y, z).applyMatrix4(inverse));
-      }
-    }
-  }
-  return box;
-}
-
-function decalGeometry(decal, size) {
-  const inner = decal.inner ?? 0.62;
-  const aspect = decal.aspect ?? 1;
-  switch (decal.shape) {
-    case "ring":
-      return new THREE.RingGeometry(size * 0.5 * inner, size * 0.5, 40);
-    case "square":
-      return new THREE.PlaneGeometry(size, size / aspect);
-    case "bar":
-      return new THREE.PlaneGeometry(size, Math.max(0.004, size / aspect));
-    case "circle":
-    default:
-      return new THREE.CircleGeometry(size * 0.5, 40);
-  }
-}
-
-function buildDecals(linkNode, part) {
-  disposeDecals(linkNode);
-  if (!part.decals?.length) return;
-  const box = localBoxOf(linkNode);
-  if (!box) return;
-  const group = new THREE.Group();
-  group.name = "appearance-decals";
-  for (const decal of part.decals) {
-    const [uAxis, vAxis] = DECAL_AXES[decal.axis] || DECAL_AXES.z;
-    const spanU = box.max[uAxis] - box.min[uAxis];
-    const spanV = box.max[vAxis] - box.min[vAxis];
-    const base = Math.min(spanU, spanV);
-    if (!(base > 0)) continue;
-    const size = base * clamp01(decal.size, 0.02, 1);
-    const geometry = decalGeometry(decal, size);
-    const material = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(decal.color),
-      flatShading: true,
-      metalness: .12,
-      roughness: .62,
-      // 贴面与壳体共面时避免 z-fighting。
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-      side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.renderOrder = 2;
-    const thickness = decal.thickness ?? 0.004;
-    const sign = decal.side === "-" ? -1 : 1;
-    const face = sign > 0 ? box.max[decal.axis] : box.min[decal.axis];
-    const uCenter = (box.max[uAxis] + box.min[uAxis]) / 2;
-    const vCenter = (box.max[vAxis] + box.min[vAxis]) / 2;
-    mesh.position[decal.axis] = face + sign * (thickness * 0.5 + 0.0015);
-    mesh.position[uAxis] = uCenter + (decal.u ?? 0) * spanU;
-    mesh.position[vAxis] = vCenter + (decal.v ?? 0) * spanV;
-    // 默认几何法向 +Z，转到目标轴。
-    if (decal.axis === "x") mesh.rotation.y = sign > 0 ? Math.PI / 2 : -Math.PI / 2;
-    else if (decal.axis === "y") mesh.rotation.x = sign > 0 ? -Math.PI / 2 : Math.PI / 2;
-    else if (sign < 0) mesh.rotation.y = Math.PI;
-    group.add(mesh);
-  }
-  if (group.children.length === 0) return;
-  linkNode.add(group);
-  DECAL_GROUPS.set(linkNode, group);
-}
-
-function clamp01(value, low, high) {
-  return Math.min(high, Math.max(low, Number(value) || low));
+  const paint = new PartPaint(part, [box.min.x, box.min.y, box.min.z], [box.max.x, box.max.y, box.max.z]);
+  const next = ruleMaterial(shaderUniforms(paint), mesh.material?.userData?.ruleKey ? mesh.material : null);
+  if (mesh.material !== next) mesh.material = next;
 }
 
 export function applyAppearance(group, key) {
@@ -373,7 +143,7 @@ export function applyAppearance(group, key) {
     if (!role && !explicit) return;
     const part = resolvePart(skin, link);
     if (!part.color) return;
-    if (part.blocks.length || part.regions?.length || part.decals?.length) paintBlocks(node, part);
+    if (part.blocks.length || part.regions?.length || part.decals?.length) applyRules(node, part);
     else setFlat(node, part.color);
   });
 }

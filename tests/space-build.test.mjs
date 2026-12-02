@@ -38,6 +38,28 @@ test("Space 产物以 Simulator 为唯一页面入口", options, () => {
   assert.equal(exists("wasm/ort-wasm-simd-threaded.wasm.gz"), true);
 });
 
+test("Space 产物带中文字体分片", options, () => {
+  const directory = new URL("fonts/sarasa/", output);
+  assert.equal(exists("fonts/sarasa"), true);
+  const chunks = readdirSync(directory).filter((name) => name.endsWith(".woff2"));
+  assert.ok(chunks.length > 0, "缺中文字体分片");
+});
+
+test("Space 产物带足球场贴图", options, () => {
+  for (const path of ["textures/soccer/pitch.png", "textures/soccer/ball.png"]) {
+    assert.equal(exists(path), true, `缺 ${path}`);
+  }
+});
+
+test("Space 产物带外观缩略图（否则卡片只剩三段色块）", options, () => {
+  const manifest = JSON.parse(readFileSync(new URL("src/simulator/appearances.json", root), "utf8"));
+  for (const skin of manifest.skins) {
+    for (const robot of ["origo", "bridge", "m1Edu"]) {
+      assert.equal(exists(`previews/${robot}/${skin.id}.png`), true, `缺 previews/${robot}/${skin.id}.png`);
+    }
+  }
+});
+
 test("Space 入口引用的打包资源均存在", options, () => {
   const html = read("index.html");
   const assets = [...html.matchAll(/(?:src|href)="\/(assets\/[^"?#]+)/g)].map((match) => match[1]);

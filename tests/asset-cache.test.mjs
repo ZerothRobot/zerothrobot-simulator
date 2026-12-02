@@ -93,8 +93,8 @@ test("purge 只清理旧版本缓存", async () => {
 
 test("同源网络失败重试后回退 hf-mirror，且按原始 URL 入缓存", async () => {
   const { stores } = stubCaches();
-  const origin = "https://zeitvex-zeroth-web.hf.space/policies/x.onnx.gz";
-  const mirror = "https://hf-mirror.com/spaces/zeitvex/zeroth_web/resolve/main/policies/x.onnx.gz";
+  const origin = "https://zerothrobot-zerothrobot-simulator.hf.space/policies/x.onnx.gz";
+  const mirror = "https://hf-mirror.com/spaces/ZerothRobot/ZerothRobot-simulator/resolve/main/policies/x.onnx.gz";
   const calls = stubFetch((url) => {
     if (url === mirror) return okResponse("mirrored");
     throw new Error("network stall");
@@ -112,7 +112,7 @@ test("同源网络失败重试后回退 hf-mirror，且按原始 URL 入缓存",
 test("404 立即返回不重试（.gz 探测回退依赖快速 404）", async () => {
   stubCaches();
   const calls = stubFetch(() => new Response("missing", { status: 404 }));
-  const response = await cachedFetch("https://zeitvex-zeroth-web.hf.space/a.bin.gz");
+  const response = await cachedFetch("https://zerothrobot-zerothrobot-simulator.hf.space/a.bin.gz");
   assert.equal(response.status, 404);
   assert.equal(calls.length, 1);
 });

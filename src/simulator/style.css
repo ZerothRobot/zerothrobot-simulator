@@ -1,3 +1,5 @@
+@import "./sarasa.css";
+
 @font-face { font-family: "Silkscreen"; font-style: normal; font-weight: 400; font-display: swap; src: url("./assets/silkscreen-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
 :root {
@@ -19,8 +21,8 @@
   --dock-h: 0px;
   --tabs-h: 0px;
   --joy-h: 0px;
-  --sans: system-ui, -apple-system, "Segoe UI", "Noto Sans SC", Arial, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: "Sarasa UI SC", system-ui, -apple-system, "Segoe UI", "Noto Sans SC", Arial, sans-serif;
+  --mono: "Sarasa UI SC", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --pixel: "Silkscreen", var(--sans);
   color: var(--ink);
   background: var(--paper);
@@ -63,14 +65,15 @@ select { background: var(--paper); border: 1px solid var(--line-strong); border-
 
 /* ---------- 顶栏 ---------- */
 .top-bar { align-items: center; background: var(--paper); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow-sm); display: grid; gap: 18px; grid-template-columns: auto minmax(0, 1fr) auto auto; left: 16px; min-height: 66px; padding: 10px 16px; position: absolute; right: 16px; top: 14px; z-index: 2; }
-.brand { align-items: center; color: var(--ink); display: flex; gap: 9px; text-decoration: none; white-space: nowrap; }
+/* D6：390 宽时 .brand 只剩 17px，logo（26px）会溢出压到状态文字 */
+.brand { align-items: center; color: var(--ink); display: flex; flex: 0 0 auto; gap: 9px; text-decoration: none; white-space: nowrap; }
 .brand-logo { display: block; height: 30px; object-fit: contain; width: 30px; }
 .brand-text { display: grid; gap: 2px; }
 .brand-text small { color: var(--accent); font: 700 9px/1.1 var(--mono); letter-spacing: .12em; }
 .brand-text strong { font: 400 .95rem/1.35 var(--pixel); letter-spacing: 0; }
 .top-selectors { align-items: center; display: flex; gap: 8px; min-width: 0; }
-.top-selectors select { background: #fff; border-color: var(--ink); border-radius: 8px; flex: 1 1 0; min-width: 0; max-width: 230px; font-size: .76rem; padding: .55rem .7rem; }
-.top-selectors #motionClip { flex: 1.2 1 0; max-width: 260px; }
+.top-selectors select { background: #fff; border-color: var(--ink); border-radius: 8px; flex: 0 0 auto; min-width: 0; max-width: none; width: auto; font-size: .76rem; padding: .55rem 1.9rem .55rem .7rem; }
+.top-selectors #motionClip { flex: 0 0 auto; max-width: none; }
 .top-main-actions { align-items: center; display: flex; gap: 8px; }
 .top-main-actions > #start { border-radius: 9px; font-size: .78rem; font-weight: 650; min-height: 38px; min-width: 86px; padding: .55rem 1rem; }
 .reset-action { align-items: center; background: #fff; border: 1px solid var(--line-strong); border-radius: 8px; display: inline-flex; font-size: .76rem; font-weight: 600; gap: 6px; min-height: 38px; padding: 0 12px; }
@@ -83,6 +86,9 @@ select { background: var(--paper); border: 1px solid var(--line-strong); border-
 .tools-glyph { color: var(--accent); font: 1rem/1 var(--sans); }
 .tools-chevron { color: var(--muted); font-size: .8rem; transition: transform .18s ease; }
 .top-tools[open] .tools-chevron { transform: rotate(180deg); }
+.top-manual { background: var(--paper); border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink); cursor: pointer; font: 600 .78rem/1 var(--sans); height: 34px; padding: 0 14px; }
+.top-manual:hover { border-color: var(--ink); }
+.top-manual:active { transform: none; }
 .tools-menu { background: var(--paper); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow-sm); display: grid; gap: 5px; grid-template-columns: repeat(2, minmax(132px, 1fr)); padding: 9px; position: absolute; right: 0; top: calc(100% + 9px); width: min(340px, calc(100vw - 28px)); z-index: 5; }
 .tools-menu > button { background: transparent; border: 0; border-radius: 8px; box-shadow: none; color: var(--ink); font-size: .75rem; justify-content: flex-start; min-height: 36px; padding: .48rem .6rem; text-align: left; text-decoration: none; }
 .tools-menu > button:hover:not(:disabled) { background: var(--soft); transform: none; box-shadow: none; }
@@ -117,7 +123,11 @@ select { background: var(--paper); border: 1px solid var(--line-strong); border-
 .guide-skip, .guide-previous { background: transparent; border-color: transparent; color: var(--muted); }
 .guide-next { background: var(--accent); border-color: var(--accent); color: #fff; }
 .guide-next:hover:not(:disabled) { background: #0b5b61; }
-.guide-target-active { border-radius: 14px; outline: 2px solid var(--accent); outline-offset: 6px; }
+/* 引导描边画在覆盖层上：贴边元素（底部四栏、摇杆）不会被视口裁掉 */
+.guide-rings { inset: 0; pointer-events: none; position: fixed; z-index: 4; }
+.guide-rings[hidden] { display: none; }
+.guide-ring { border: 2px solid var(--accent); border-radius: 12px; box-shadow: 0 0 0 3px #1499ac1f; position: absolute; }
+.guide-target-active { border-radius: 14px; }
 #trackerViewport.guide-target-active { border-radius: 14px; outline: 2px solid var(--accent); outline-offset: 6px; }
 #leftJoystick.guide-target-active, #rightJoystick.guide-target-active { border-radius: 14px; outline: 2px solid var(--accent); outline-offset: 6px; }
 
@@ -171,12 +181,12 @@ select { background: var(--paper); border: 1px solid var(--line-strong); border-
 .motion-chips button.active { background: var(--ink); color: var(--paper); }
 
 /* ---------- 库（桌面 dock 行 / 移动抽屉） ---------- */
-.dock { background: var(--paper); border-top: 1px solid var(--line-strong); bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: clamp(200px, 22dvh, 244px); left: 0; overflow: hidden; position: absolute; right: 0; z-index: 3; }
+.dock { background: var(--paper); border-top: 1px solid var(--line-strong); bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: clamp(176px, 19dvh, 214px); left: 0; overflow: hidden; position: absolute; right: 0; z-index: 3; }
 .dock[hidden] { display: none; }
 .lib { border-right: 1px solid var(--line-strong); display: flex; flex-direction: column; min-width: 0; overflow: hidden; padding: 8px; }
 .lib:last-child { border-right: 0; }
 .lib-head { align-items: center; display: flex; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
-.lib-head b { align-items: center; display: flex; font-size: .7rem; gap: 6px; }
+.lib-head b { align-items: center; display: flex; font-size: .7rem; gap: 6px; margin-right: auto; }
 .lib-ic { background: var(--cyan); border: 1px solid var(--line); border-radius: 10px; height: 12px; width: 12px; }
 .lib-fold { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-sm); font: 700 .62rem/1 var(--mono); height: 20px; width: 20px; }
 .lib.collapsed .cards, .lib.collapsed .lib-body { display: none; }
@@ -184,18 +194,38 @@ select { background: var(--paper); border: 1px solid var(--line-strong); border-
 .lib.collapsed .lib-summary { color: var(--muted); display: flex; flex-wrap: wrap; font: .6rem/1.5 var(--mono); gap: 2px 10px; }
 .lib-summary b { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .lib-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; min-height: 0; overflow: hidden; }
-.cards { align-content: start; display: grid; flex: 1 1 auto; gap: 5px; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; }
+/* 卡片区在空间不足时滚动，而不是被 .lib 的 overflow:hidden 裁掉半行文字 */
+.cards { align-content: start; display: grid; flex: 1 1 auto; gap: 5px; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow-x: hidden; overflow-y: auto; }
+/* 名称精简成 Origo / 平地行走 之后，下拉不该再撑满整条：按内容自适应 */
+@media (min-width: 980px) {
+  .top-selectors select { flex: 0 1 auto; max-width: none; width: auto; }
+  .top-selectors #robotModel { flex: 0 1 auto; }
+  .top-selectors #policy { flex: 0 0 auto; }
+}
+/* 外观：六条竖向的长条，各自铺满整列高度（原来 3 列网格把竖向空间浪费掉了）。
+   缩略图按竖版裁切，机器人几乎占满条宽。 */
+#appearanceCards { display: flex; flex-direction: row; gap: 4px; grid-template-columns: none; }
+#appearanceCards .cardlet { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; padding: 2px; }
+#appearanceCards .swatch { flex: 1 1 auto; height: auto; min-height: 0; }
+#appearanceCards .swatch .thumb { object-fit: cover; object-position: 50% 45%; }
+#appearanceCards .swatch .tones { display: none; }
+#appearanceCards .cardlet .nm { font-size: .56rem; margin-top: 2px; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+#appearanceCards .cardlet.sel::after { right: 3px; top: 3px; transform: none; }
 .cardlet { background: var(--paper); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow-sm); cursor: pointer; padding: 3px; position: relative; }
 .cardlet svg { background: var(--soft); border: 1px solid var(--line); border-radius: 10px; color: var(--accent); display: block; height: 24px; width: 100%; }
 .cardlet .nm { display: block; font-size: .52rem; font-weight: 600; margin-top: 2px; text-align: center; }
-.cardlet.sel, .cardlet.active { outline: 2.5px solid var(--accent); outline-offset: 1px; }
-.cardlet.sel::after { align-items: center; background: var(--accent); border: 1px solid var(--line); border-radius: 50%; color: #fff; content: "✓"; display: flex; font-size: .55rem; height: 15px; justify-content: center; position: absolute; right: -6px; top: -6px; width: 15px; }
+/* 用 inset 阴影画选中框：outline 会溢出卡片边界，被 .cards 的 overflow-x 裁出一道断口 */
+.cardlet.sel, .cardlet.active { box-shadow: inset 0 0 0 2px var(--accent); outline: none; }
+.cardlet.sel::after { align-items: center; background: var(--accent); border: 1px solid var(--line); border-radius: 50%; color: #fff; content: "✓"; display: flex; font-size: .55rem; height: 13px; justify-content: center; position: absolute; right: 4px; top: 52px; width: 13px; }
 .tones { border: 1px solid var(--line); border-radius: 10px; display: flex; height: 22px; overflow: hidden; }
 .tones i { flex: 1; }
-/* 外观卡：真实渲染图覆盖在色块上；图缺失时只剩色块，仍是可用的占位。 */
+/* 外观卡：真实渲染图覆盖在色块上；图缺失时只剩色块，仍是可用的占位。
+   dock 200px 高时卡片区只有 139px：两行卡片 + 间距刚好塞下 40px 的图，
+   再高就会把第二行的名字挤出去（.lib 是 overflow:hidden，直接裁掉）。 */
 .swatch { border-radius: 8px; display: block; height: 40px; overflow: hidden; position: relative; }
 .swatch .tones { border: 0; border-radius: 0; height: 40px; }
-.swatch .thumb { display: block; height: 100%; inset: 0; object-fit: cover; position: absolute; width: 100%; }
+/* E1：cover 会把头和脚裁掉（头部是最强的识别特征），改成 contain + 出图底色 */
+.swatch .thumb { background: #eef1ea; display: block; height: 100%; inset: 0; object-fit: contain; position: absolute; width: 100%; }
 .lib .cmd-panel, .lib .monitor-panel { background: transparent; border: 0; box-shadow: none; gap: 6px; left: auto; max-height: none; overflow: visible; padding: 0; position: static; right: auto; top: auto; width: auto; }
 .lib .panel-heading, .lib .chart-caption { display: none; }
 .dock .action-values { display: none; }
@@ -213,7 +243,7 @@ select { background: var(--paper); border: 1px solid var(--line-strong); border-
 .lib-head .dev-copy { margin-left: auto; padding: .18rem .4rem; }
 /* 库标题栏里的小工具（调色 / 导入） */
 .lib-tool { background: var(--paper); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); font: 600 .6rem/1 var(--mono); margin-left: 6px; padding: .26rem .45rem; text-decoration: none; }
-.lib-tool:first-of-type { margin-left: auto; }
+
 .lib-tool:hover { border-color: var(--ink); }
 .lib.drop { outline: 2px dashed var(--accent); outline-offset: -4px; }
 
@@ -246,10 +276,17 @@ select { background: var(--paper); border: 1px solid var(--line-strong); border-
 .setup-tabs button:last-child { border-right: 0; }
 .setup-tabs button.on { background: var(--soft); }
 .setup-tabs .pm { color: var(--accent); font: 700 .7rem/1 var(--mono); }
-.setup-drawer { background: var(--paper); border-top: 1px solid var(--line-strong); bottom: var(--tabs-h, 0px); left: 0; max-height: 46dvh; overflow: auto; padding: 10px; position: absolute; right: 0; z-index: 4; }
+/* 抽屉底边让出摇杆区：之前 100% 盖住两个摇杆并吞掉触摸，"调限幅→立刻试走"被切断 */
+.setup-drawer { background: var(--paper); border-top: 1px solid var(--line-strong); bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 16px); left: 0; max-height: min(42dvh, calc(100dvh - var(--tabs-h, 0px) - var(--joy-h, 0px) - var(--hud-top, 56px) - 24px)); overflow: auto; padding: 10px; position: absolute; right: 0; z-index: 4; }
 .setup-drawer[hidden] { display: none; }
 .setup-drawer .lib { border-right: 0; padding: 0; }
-.setup-drawer .lib-head { display: none; }
+/* 抽屉里保留标题栏：调色台/导入这些工具在移动端也要能点到 */
+.setup-drawer .lib-head { margin-bottom: 6px; }
+/* 折叠后不能只剩一个「+」：抽屉里保留库名，卡片字号也放回 0.8rem */
+.setup-drawer .lib-head b { display: inline-flex; font-size: .68rem; }
+/* 卡片尺寸微调写成了 .dock 后代选择器，节点搬进抽屉后不生效，字号会掉回 8.3px */
+.setup-drawer .cardlet .nm { font-size: .8rem; }
+.setup-drawer .cardlet svg { height: 30px; }
 .osd { align-items: center; background: var(--paper); border: 1px solid var(--line-strong); bottom: 16px; box-shadow: var(--shadow-sm); display: flex; font: .6rem/1.4 var(--mono); gap: 12px; left: 50%; letter-spacing: .12em; padding: 4px 10px; pointer-events: none; position: absolute; transform: translateX(-50%); z-index: 2; }
 .osd span { color: var(--muted); white-space: nowrap; }
 .osd span:first-child { color: var(--ink); font-weight: 700; }
@@ -270,7 +307,7 @@ body.hud-hidden .virtual-joystick, body.hud-hidden .motion-hud, body.hud-hidden 
 }
 
 /* ---------- 虚拟摇杆 ---------- */
-.virtual-joystick { align-items: center; background: var(--paper); border: 1px solid var(--line-strong); border-radius: 8px; bottom: 20px; box-shadow: var(--shadow-sm); color: var(--ink); display: grid; gap: 9px; justify-items: center; min-width: 164px; padding: 11px 14px 10px; pointer-events: auto; position: absolute; touch-action: none; user-select: none; z-index: 2; }
+.virtual-joystick { z-index: 5; align-items: center; background: var(--paper); border: 1px solid var(--line-strong); border-radius: 8px; bottom: 20px; box-shadow: var(--shadow-sm); color: var(--ink); display: grid; gap: 9px; justify-items: center; min-width: 164px; padding: 11px 14px 10px; pointer-events: auto; position: absolute; touch-action: none; user-select: none; z-index: 2; }
 .joystick-left { left: 20px; }
 .joystick-right { right: 20px; }
 .joystick-label { align-items: center; display: flex; gap: 10px; justify-content: space-between; width: 100%; }
@@ -299,7 +336,7 @@ body.hud-hidden .virtual-joystick, body.hud-hidden .motion-hud, body.hud-hidden 
 .selection-progress { background: var(--paper); border: 1px solid var(--line-strong); border-radius: 10px; height: 8px; margin-top: 9px; overflow: hidden; width: 100%; }
 .selection-progress i { background: var(--accent); border-radius: inherit; display: block; height: 100%; transition: width .15s linear; width: 0; }
 .selection-progress i.indeterminate { animation: boot-indeterminate 1.15s ease-in-out infinite; width: 35%; }
-.boot-screen.generating { background: transparent; }
+.boot-screen.generating { background: transparent; pointer-events: none; }
 .scene-generation { inset: 0; pointer-events: none; position: absolute; z-index: 0; }
 .boot-terminal { background: var(--paper); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow-sm); color: var(--ink); max-width: min(620px, calc(100vw - 32px)); overflow: hidden; position: relative; width: 100%; z-index: 1; }
 .boot-screen.generating .boot-terminal { opacity: 0; transform: translateY(-8px) scale(.985); transition: opacity .2s ease, transform .2s ease; }
@@ -356,7 +393,7 @@ body.hud-hidden .virtual-joystick, body.hud-hidden .motion-hud, body.hud-hidden 
   #scene { height: 100dvh; min-height: 360px; }
   .onboarding { right: 12px; top: calc(var(--hud-top) - 25px); }
   #scene.onboarding-open .motion-hud { visibility: hidden; }
-  .top-bar { gap: 8px 10px; padding-top: max(9px, env(safe-area-inset-top)); grid-template-areas: "brand status actions" "selectors selectors selectors"; grid-template-columns: minmax(0, 1fr) auto auto; left: 8px; padding: 9px 10px; right: 8px; top: 8px; }
+  .top-bar { gap: 8px 10px; padding-top: max(9px, env(safe-area-inset-top)); grid-template-areas: "brand status actions" "selectors selectors selectors"; grid-template-columns: auto minmax(0, 1fr) auto; left: 8px; padding: 9px 10px; right: 8px; top: 8px; }
   .brand { gap: 7px; }
   .brand-text small { display: none; }
   .brand-text strong { font-size: .78rem; }
@@ -375,12 +412,20 @@ body.hud-hidden .virtual-joystick, body.hud-hidden .motion-hud, body.hud-hidden 
   .top-tools summary { gap: 5px; min-height: 35px; padding: 0 8px; }
   .tools-glyph { display: none; }
   .top-selectors { gap: 6px; }
-  .top-selectors #robotModel { flex: .8 1 0; }
-  .top-selectors #policy { flex: 1 1 0; }
-  .top-selectors #motionClip { flex: 1.5 1 0; }
+  .top-selectors #robotModel { flex: 0 0 auto; }
+  .top-selectors #policy { flex: 0 0 auto; }
+  .top-selectors #motionClip { flex: 0 0 auto; }
   .top-selectors select { font-size: .7rem; min-width: 0; padding: .48rem .5rem; }
   .top-selectors #motionClip { max-width: none; }
-  .tools-menu { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tools-menu {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    left: 8px;
+    max-width: none;
+    position: fixed;
+    right: 8px;
+    top: calc(var(--hud-top, 56px) + 8px);
+    width: auto;
+  }
   #scene.comparison-active .motion-hud { left: 8px; }
   .comparison-panel-header { left: 8px; top: 8px; }
   .cmd-panel { left: 10px; width: calc(100vw - 20px); }
@@ -577,7 +622,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 /* ---------- 五个区域的标识图标放大，与标题形成清晰层级 ---------- */
 .dock .lib-ic { border-radius: 5px; height: 18px; width: 18px; }
 .dock .lib-head b { font-size: .92rem; gap: 8px; }
-.dock .lib-head { margin-bottom: 10px; }
+.dock .lib-head { margin-bottom: 8px; }
 .dock .lib-fold { font-size: .85rem; height: 26px; width: 26px; }
 .top-tools summary { font-size: .82rem; }
 .tools-glyph { font-size: 1.05rem; }
@@ -607,27 +652,48 @@ body { min-height: 100dvh; }
 /* ---------- 外观卡与图例的尺寸收敛（缩略图接入后重算） ---------- */
 .dock .cardlet { padding: 4px; }
 .dock .cardlet .nm { font-size: .66rem; margin-top: 3px; }
-.dock .cards { gap: 6px; }
+/* 四栏内容一律撑满：场景卡片按行拉伸，控制/遥测用 space-between 摊开，底部不再留半截空白 */
+.dock .cards { align-content: stretch; gap: 6px; }
+.dock .cards > .cardlet { min-height: 0; }
+.dock .cmd-panel { align-content: space-between; }
+.dock .monitor-panel { align-content: space-between; height: 100%; }
 .dock .twist-legend { gap: 1px 0; grid-template-columns: minmax(0, 1fr); }
 .dock .twist-item { font-size: .62rem; }
 .dock .dev-state { gap: 3px; }
 .dock #libTelemetryBody > #wbTelemetrySlot { overflow: hidden; }
 .dock #libTelemetryBody .monitor-panel { min-width: 0; }
 /* ---------- 引导：聚焦遮罩 + 常驻入口 ---------- */
-.guide-scrim { background: #0000000f; inset: 0; pointer-events: none; position: absolute; z-index: 4; }
-.guide-scrim[hidden] { display: none; }
 .guide-target-active { border-radius: 14px; outline: 2px solid var(--accent); outline-offset: 6px; }
-.guide-replay { align-items: center; background: var(--paper); border: 1px solid var(--line-strong); border-radius: 50%; bottom: calc(var(--dock-h, 0px) + var(--tabs-h, 0px) + 76px); box-shadow: var(--shadow-sm); display: inline-flex; font: 700 .9rem/1 var(--mono); height: 40px; justify-content: center; position: absolute; right: 16px; width: 40px; z-index: 3; }
+/* 「?」入口已删除：左上「操作说明」与工具菜单都能重开引导，手机上它还会压住摇杆 */
+.guide-replay { display: none; align-items: center; background: var(--paper); border: 1px solid var(--line-strong); border-radius: 50%; bottom: calc(var(--joy-h, 0px) + var(--dock-h, 0px) + var(--tabs-h, 0px) + 76px); box-shadow: var(--shadow-sm); display: inline-flex; font: 700 .9rem/1 var(--mono); height: 40px; justify-content: center; position: absolute; right: 16px; width: 40px; z-index: 3; }
 .guide-replay:hover { border-color: var(--ink); }
 .guide-replay[hidden] { display: none; }
 /* ---------- 引导：面板固定右下角，高亮只画描边，不改任何布局 ---------- */
-.onboarding { bottom: calc(var(--dock-h, 0px) + var(--tabs-h, 0px) + 16px); left: auto; position: fixed; right: 16px; top: auto; width: min(400px, calc(100vw - 32px)); }
+/* 桌面端面板固定在左上（顶栏下方）：不随步骤跳位置，位置变化本身就会让人以为点错了 */
+.onboarding { bottom: auto; left: 16px; position: fixed; right: auto; top: calc(var(--hud-top, 56px) + 8px); width: min(400px, calc(100vw - 32px)); z-index: 6; }
 .onboarding[hidden] { display: none; }
 /* 只描边，不加 position/z-index：加了会让被高亮元素参与新的层叠与重排，界面看起来会"动" */
 .guide-target-active { border-radius: 14px; outline: 2px solid var(--accent); outline-offset: 6px; }
 .guide-scrim { background: #00000008; }
+/* 矮屏横屏（844x390 这类）：顶栏单行、引导整屏，否则场景只剩几十像素 */
+@media (max-height: 520px) and (orientation: landscape) {
+  .top-bar { gap: 6px 8px; grid-template-areas: "brand selectors actions status"; grid-template-columns: auto minmax(0, 1fr) auto auto; padding: 6px 10px; }
+  .top-bar .brand-text { display: none; }
+  .top-bar .top-selectors { gap: 6px; }
+  .top-bar select { font-size: .66rem; min-height: 30px; }
+  .top-bar .gh-link { display: none; }
+  .onboarding { bottom: 8px; left: 8px; max-height: calc(100dvh - 16px); overflow: auto; right: 8px; top: auto; width: auto; }
+  /* 横屏空间太紧：抽屉直接吃到 tabs 上方，摇杆在抽屉打开时先让位（关掉抽屉就回来），
+     层级压到 HUD 之下，免得盖住右下"视角"胶囊。 */
+  .setup-drawer {
+    max-height: calc(100dvh - var(--hud-top, 56px) - var(--tabs-h, 0px) - 12px);
+    z-index: 2;
+  }
+  #setupDrawer:not([hidden]) ~ .virtual-joystick { display: none; }
+}
+
 @media (max-width: 820px) {
-  .onboarding { bottom: calc(var(--tabs-h, 0px) + 8px); left: 8px; right: 8px; width: auto; }
+  .onboarding { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 18px); left: 8px; right: 8px; width: auto; }
 }
 /* ---------- 场景框选：画布铺满 #scene 且 #scene overflow:hidden，
    向外扩的描边会被裁掉，所以场景这一步改为向内描边 ---------- */

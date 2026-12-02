@@ -13,7 +13,7 @@ const CACHE_NAME = `${CACHE_PREFIX}v${ASSET_CACHE_VERSION}`;
 // HF 大文件走 LFS/CDN，部分网络（如大陆）会连接建立但 body 停摆。
 // 单请求超时 + 同源重试 + hf-mirror 回退，避免启动进度无限卡 0%。
 const FETCH_TIMEOUT_MS = 12000;
-const HF_MIRROR_SPACE = "zeitvex/zeroth_web";
+const HF_MIRROR_SPACE = "ZerothRobot/ZerothRobot-simulator";
 
 function mirrorUrl(url) {
   try {

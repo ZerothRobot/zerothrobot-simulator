@@ -4,7 +4,8 @@
  */
 
 export function policiesForRobot(policies, robotKey) {
-  return Object.entries(policies).filter(([, policy]) => policy.robot === robotKey);
+  // hidden 的策略不进下拉（例如 v1.0 单 goal 通道：保留实现与测试，但界面上只留一个"全身动作跟踪"）。
+  return Object.entries(policies).filter(([, policy]) => policy.robot === robotKey && !policy.hidden);
 }
 
 // 点击导航只依赖策略是否输出速度指令：地形与障碍交给用户自己判断，

@@ -51,6 +51,12 @@ export function createTelemetry({ $, getContext }) {
     };
   }
 
+  // 重置仿真时清掉曲线历史：否则图表还挂着摔倒时的尖峰，与实时数值自相矛盾。
+  function reset() {
+    twistHistory.length = 0;
+    lastTelemetryDraw = 0;
+  }
+
   function drawActionChart() {
     const canvas = $("actionChart");
     const context = canvas.getContext("2d");
@@ -124,9 +130,10 @@ export function createTelemetry({ $, getContext }) {
     // 控制区回读机体系线速度（与曲线同一份数据）。
     $("bodyVx").textContent = `${num(twist.body[0])} m/s`;
     $("bodyVy").textContent = `${num(twist.body[1])} m/s`;
-    $("bodyVz").textContent = `${num(twist.body[2])} m/s`;
+    // 第三格跟速度指令的第三轴保持一致：yaw 是角速度，单位 rad/s。
+    $("bodyWz").textContent = `${num(twist.series[2])} rad/s`;
     if ($("monitorPanel").offsetParent) drawActionChart();
   }
 
-  return { drawActionChart, updateTelemetry };
+  return { drawActionChart, updateTelemetry, reset };
 }

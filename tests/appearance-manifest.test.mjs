@@ -98,9 +98,11 @@ test("体积区域参数合法", () => {
   }
 });
 
-test("仿真器外观栏只保留导入入口", () => {
+test("仿真器外观栏只保留 6 套内置配色（调色台与自定义外观已下线）", () => {
   const html = readFileSync(new URL("../simulator/index.html", import.meta.url), "utf8");
-  // 调色台是独立工具页，不应出现在仿真器界面里。
-  assert.doesNotMatch(html, /appearance-editor\.html/, "仿真器不应再链到调色台");
-  assert.match(html, /id="appearanceImport"/, "外观栏应有导入按钮");
+  assert.doesNotMatch(html, /appearance-editor\.html/, "调色台已删除，不应再被引用");
+  assert.doesNotMatch(html, /id="appearanceImport"/, "导入入口随自定义外观一起下线");
+  assert.doesNotMatch(html, /id="appearanceFile"/, "文件输入也应移除");
+  const editor = new URL("../appearance-editor.html", import.meta.url);
+  assert.ok(!existsSync(editor), "调色台页面文件应已删除");
 });

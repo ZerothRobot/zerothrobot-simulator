@@ -44,10 +44,12 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
       input.min = "0";
       input.step = "0.01";
       const defaultSpeed = Math.min(activePolicy.commandDefaults?.[index] ?? maxSpeed, maxSpeed);
-      input.max = String(maxSpeed || 1);
+      // maxSpeed 为 0 表示该策略不接收这条速度指令：max 写 0，aria 说明不可用，
+      // 否则读屏软件会念"0 到 1"。
+      input.max = String(maxSpeed || 0);
       input.value = String(defaultSpeed);
       input.disabled = maxSpeed === 0;
-      input.setAttribute("aria-valuetext", `0 到 ${maxSpeed}`);
+      input.setAttribute("aria-valuetext", maxSpeed === 0 ? "该策略不接收速度指令" : `0 到 ${maxSpeed}`);
       controllerState.commandSpeed[index] = defaultSpeed;
     });
   }
@@ -112,29 +114,54 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
     return Boolean(getContext().data && supportsPointNavigation(getContext().activePolicy));
   }
 
+  // 目标不是所有策略都能精确走到（低速跟踪有静差）：距离连续 2 s 不再变近就当作到了，
+  // 否则指示点会一直在那儿、指令一直蠕动。
+  let walkProgress = { best: Infinity, since: 0 };
+
   function clearWalkTarget() {
     walkTarget = null;
     walkTargetMarker.visible = false;
+    walkProgress = { best: Infinity, since: 0 };
   }
 
   function setWalkTarget(event) {
     if (event.button !== 0 || !getContext().data) return;
     updatePointer(event);
-    if (raycaster.intersectObject(robot, true).length) return;
+    // 早退时如果还有旧目标在跑，提示必须说清"它仍在往旧点走"，否则界面和实际行为对不上。
+    const tail = () => (walkTarget ? "（还在走向上一个目标，Esc 可取消）" : "");
+    if (raycaster.intersectObject(robot, true).length) {
+      setNotice(`双击机器人本体没用，它不会挪窝；拖动是推它一下，双击空地才是让它走过去。${tail()}`, false);
+      return;
+    }
     // 先打地形与障碍表面：点在障碍物/台阶/坡道顶上时，指示落在该表面上；
     // 都没打中（点在场地外或天空）时退回地面平面。
     const surface = raycaster.intersectObjects(terrainVisual.children, true)[0];
     const point = surface ? surface.point.clone() : raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
-    if (!point) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (!canUsePointNavigation()) {
-      setNotice("点击导航需要速度指令策略；当前策略是动作跟踪，请先在顶部切换策略。", true);
+    if (!point) {
+      setNotice(`这里点不到，请点地面、坡道或台阶。${tail()}`, true);
       return;
     }
-    const targetX = THREE.MathUtils.clamp(point.x, -TERRAIN_AREA.x + .5, TERRAIN_AREA.x - .5);
-    const targetY = THREE.MathUtils.clamp(point.y, -TERRAIN_AREA.x + .5, TERRAIN_AREA.x - .5);
+    event.preventDefault();
+    event.stopPropagation();
+    // 先判策略：动作跟踪模式下没有速度指令，限幅滑块也是禁用态，
+    // 这时再报"把限幅调大"就是让人去做一件做不到的事。
+    if (!canUsePointNavigation()) {
+      setNotice(`当前是「全身动作跟踪」，不接受点击导航。先在顶部换成「平地行走」。${tail()}`, true);
+      return;
+    }
+    // vx 限幅为 0 时前进指令恒为 0，设了目标也只会原地转圈，直接说清楚。
+    // 注意：限幅是滑块当前值（controllerState.commandSpeed[0]），不是 commandRanges 的上界。
+    if (controllerState.commandSpeed[0] < 0.02) {
+      setNotice(`vx 上限是 0，机器人走不了。先把「控制」里的 vx 限幅调大。${tail()}`, true);
+      return;
+    }
+    const limitX = TERRAIN_AREA.x - .5;
+    const limitY = TERRAIN_AREA.y - .5;
+    const targetX = THREE.MathUtils.clamp(point.x, -limitX, limitX);
+    const targetY = THREE.MathUtils.clamp(point.y, -limitY, limitY);
+    const clamped = Math.abs(point.x - targetX) > 1e-6 || Math.abs(point.y - targetY) > 1e-6;
     walkTarget = { x: targetX, y: targetY };
+    walkProgress = { best: Infinity, since: 0 };
     walkTargetMarker.position.set(targetX, targetY, Math.max(0, point.z) + .012);
     walkTargetMarker.scale.setScalar(1);
     walkTargetMarker.visible = true;
@@ -142,14 +169,16 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
       startSimulation();
     }
     recomputeCommand();
-    setNotice("已设定行走目标；按键、摇杆或手柄输入可接管控制。", false);
+    setNotice(clamped
+      ? "点到了场地外，目标已挪到边界内；按键或摇杆随时接管。"
+      : "已设为目标，Esc 可取消；按键或摇杆随时接管。", false);
   }
 
   function recomputeCommand() {
     if (!getContext().activePolicy) return;
     if (walkTarget && (!canUsePointNavigation() || hasManualWalkInput())) {
       clearWalkTarget();
-      setNotice("自动行走已取消。", false);
+      setNotice("已切回手动。", false);
     }
     if (walkTarget && activePolicy?.taskType === "velocity") {
       const yaw = robotHeading();
@@ -157,11 +186,22 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
         x: data.qpos[0], y: data.qpos[1], yaw,
         targetX: walkTarget.x, targetY: walkTarget.y,
         speed: controllerState.commandSpeed[0], yawSpeed: controllerState.commandSpeed[2],
+        minForward: activePolicy.navMinForward ?? 0,
       });
-      if (result.arrived) {
+      const now = performance.now();
+      // 原地转向（或还没加速起来）时距离本来就不会变小，不能算停滞：
+      // 否则转个 90 度就被判"到了"。只有"已经对准且在给前进指令"才计时。
+      const turning = Math.abs(result.yaw) > 0.3 || result.vx <= 0.02;
+      if (turning) {
+        walkProgress = { best: Math.min(walkProgress.best, result.distance), since: now };
+      } else if (result.distance < walkProgress.best - 0.02) {
+        walkProgress = { best: result.distance, since: now };
+      }
+      const stalled = walkProgress.since && now - walkProgress.since > 4000;
+      if (result.arrived || stalled) {
         clearWalkTarget();
         simulation.command.fill(0);
-        setNotice("已到达目标位置。", false);
+        setNotice("已到达。", false);
       } else {
         simulation.command[0] = THREE.MathUtils.clamp(result.vx, ...activePolicy.commandRanges.vx);
         simulation.command[1] = THREE.MathUtils.clamp(result.vy, ...activePolicy.commandRanges.vy);
@@ -277,6 +317,8 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
       if (!supportedKeys.has(key) || isTyping(event.target)) return;
       controllerState.keyboardKeys.add(key);
       event.preventDefault();
+      // 暂停态（例如切走标签页自动暂停）下按键盘不该"没反应"：先恢复运行。
+      if (!getContext().simulation.running) startSimulation();
       recomputeCommand();
     });
     window.addEventListener("keyup", (event) => {
@@ -293,8 +335,8 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
     });
   }
 
-  window.addEventListener("gamepadconnected", () => { gamepadConnected = true; recomputeCommand(); setNotice("Xbox 手柄已连接；左摇杆控制移动，右摇杆控制转向。"); });
-  window.addEventListener("gamepaddisconnected", () => { gamepadConnected = false; resetJoysticks(); recomputeCommand(); setNotice("手柄已断开，运动指令已归零。"); });
+  window.addEventListener("gamepadconnected", () => { gamepadConnected = true; recomputeCommand(); setNotice("Xbox 手柄已连接：左摇杆移动，右摇杆转身。"); });
+  window.addEventListener("gamepaddisconnected", () => { gamepadConnected = false; resetJoysticks(); recomputeCommand(); setNotice("手柄断开了，指令已归零。"); });
 
   [["commandSpeedVx", 0], ["commandSpeedVy", 1], ["commandSpeedYaw", 2]].forEach(([id, index]) => {
     $(id).oninput = (event) => {

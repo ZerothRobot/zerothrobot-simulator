@@ -72,8 +72,30 @@ for (const robot of Object.values(robots)) await copyRobotAssets(robot);
 for (const policy of Object.values(policies)) await copyPreferredAsset(policy.file.replace(/^\//, ""));
 for (const policy of Object.values(policies)) {
   if (policy.motionFile) await copyPublicResource(policy.motionFile.replace(/^\//, ""));
+  // 动作跟踪一栏把多段参考动作收进 motions 列表（一个策略入口 + 动作下拉），
+  // 这些资产同样得显式搬进 Space，否则线上切动作会 404 并回退到默认策略。
+  for (const motion of policy.motions ?? []) {
+    if (motion.file) await copyPublicResource(motion.file.replace(/^\//, ""));
+  }
 }
 for (const asset of ["wasm/mujoco.wasm.gz", "wasm/ort-wasm-simd-threaded.wasm.gz"]) await copyPublicResource(asset);
+
+// 外观缩略图：外观卡片的真实渲染图。漏了这一步，Space 上只剩三段色块占位
+// （publicDir 在 space 配置里是关的，public 下的东西都得显式搬）。
+// 缩略图现在是 previews/<机器人>/<皮肤>.png 的嵌套结构，必须整目录递归复制。
+await copyDirectory("previews");
+
+// 足球场贴图同理：缺了球门草地就退化成纯色（silent 404）。
+async function copyDirectory(relativeDirectory) {
+  for (const entry of await readdir(join(publicRoot, ...relativeDirectory.split("/")), { withFileTypes: true })) {
+    const next = posix.join(relativeDirectory, entry.name);
+    if (entry.isDirectory()) await copyDirectory(next);
+    else if (!entry.name.endsWith(".md")) await copyPublicResource(next);
+  }
+}
+await copyDirectory("textures/soccer");
+// 中文字体分片同理：缺了会静默回落到系统字体（子集里没有的字反而看不出问题）。
+await copyDirectory("fonts/sarasa");
 
 const sourceHtml = await readFile(join(root, "simulator/index.html"), "utf8");
 const referencedBrandAssets = new Set([

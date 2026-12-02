@@ -20,9 +20,25 @@ test("策略列表仅包含所选机器人的策略并明确任务类型", () =>
   const entries = policiesForRobot(policies, "origo");
   assert.deepEqual(entries.map(([key]) => key), ["origoAmp", "origoSuperMimic"]);
   assert.deepEqual(policiesForRobot(policies, "m1Edu").map(([key]) => key), ["m1EduVelocity"]);
-  assert.deepEqual(policiesForRobot(policies, "bridge").map(([key]) => key), ["bridgeCuboi"]);
+  // bridge 现在有两个策略：动作跟踪（cuboi）与速度行走（98_01 walk）
+  assert.deepEqual(
+    policiesForRobot(policies, "bridge").map(([key]) => key),
+    ["bridgeWalk", "bridgeMotion"],
+  );
   assert.equal(entries.find(([key]) => key === "origoAmp")[1].taskType, "velocity");
   assert.equal(entries.find(([key]) => key === "origoSuperMimic")[1].taskType, "tracking");
+  const bridgeEntries = policiesForRobot(policies, "bridge");
+  assert.equal(bridgeEntries.find(([key]) => key === "bridgeWalk")[1].taskType, "velocity");
+  // Mini3 四动作是"一栏"：一个策略入口 + 动作列表
+  const motion = bridgeEntries.find(([key]) => key === "bridgeMotion")[1];
+  assert.equal(motion.label, "全身动作跟踪");
+  assert.equal(motion.taskType, "tracking");
+  assert.equal(motion.mode, "bridgeMotion");
+  assert.deepEqual(motion.motions.map((entry) => entry.id), ["mengguwu", "breaking", "backflip", "backtuck"]);
+  for (const entry of motion.motions) assert.match(entry.file, /^\/motions\/bridge\//);
+  assert.equal(motion.imuDelayTicks, 1);
+  assert.equal(motion.motorDelaySteps, 4);
+  assert.equal(supportsPointNavigation(policies.bridgeWalk), true);
   assert.deepEqual(policiesForRobot(policies, "unknown"), []);
 });
 

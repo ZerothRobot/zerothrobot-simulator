@@ -1,6 +1,93 @@
 {
-  "default": "warm-sand-3tone",
+  "default": "chijin",
+  "paint": {
+    "boundarySubdivision": {
+      "depth": 2
+    }
+  },
   "skins": [
+    {
+      "id": "chijin",
+      "title": "赤金",
+      "groups": {
+        "body": {
+          "color": "#b31b22"
+        },
+        "torso": {
+          "color": "#b31b22"
+        },
+        "pelvis": {
+          "color": "#8a1218"
+        },
+        "head": {
+          "color": "#d4a017"
+        },
+        "thigh": {
+          "color": "#b31b22"
+        },
+        "knee": {
+          "color": "#d4a017"
+        },
+        "ankle": {
+          "color": "#b31b22"
+        },
+        "foot": {
+          "color": "#b31b22"
+        },
+        "upperArm": {
+          "color": "#d4a017"
+        },
+        "forearm": {
+          "color": "#b31b22"
+        },
+        "details": {
+          "color": "#9fe8ff"
+        }
+      },
+      "parts": {
+        "torso_link": {
+          "color": "#b31b22",
+          "regions": [
+            {
+              "type": "box",
+              "center": [
+                0,
+                0,
+                -0.34
+              ],
+              "size": [
+                0.92,
+                0.92,
+                0.26
+              ],
+              "color": "#7a1014"
+            }
+          ],
+          "decals": [
+            {
+              "shape": "ring",
+              "axis": "x",
+              "u": 0,
+              "v": 0.16,
+              "size": 0.3,
+              "inner": 0.55,
+              "thickness": 0.005,
+              "color": "#d4a017"
+            },
+            {
+              "shape": "circle",
+              "axis": "x",
+              "u": 0,
+              "v": 0.16,
+              "size": 0.16,
+              "thickness": 0.006,
+              "color": "#9fe8ff"
+            }
+          ]
+        }
+      },
+      "accents": {}
+    },
     {
       "id": "warm-sand-3tone",
       "title": "暖砂",
@@ -41,15 +128,7 @@
       },
       "parts": {
         "torso_link": {
-          "color": "#e2cba6",
-          "blocks": [
-            {
-              "axis": "z",
-              "from": 0.0,
-              "to": 0.18,
-              "color": "#8f7a54"
-            }
-          ]
+          "color": "#e2cba6"
         }
       },
       "accents": {}
@@ -131,20 +210,6 @@
         },
         "torso_link": {
           "color": "#f8fbfd",
-          "blocks": [
-            {
-              "axis": "z",
-              "from": 0.52,
-              "to": 0.86,
-              "color": "#1b3c8f"
-            },
-            {
-              "axis": "z",
-              "from": 0.86,
-              "to": 1.0,
-              "color": "#c62828"
-            }
-          ],
           "decals": [
             {
               "shape": "square",
@@ -165,96 +230,6 @@
               "aspect": 6,
               "thickness": 0.004,
               "color": "#f2c230"
-            }
-          ]
-        }
-      },
-      "accents": {}
-    },
-    {
-      "id": "chijin",
-      "title": "赤金",
-      "groups": {
-        "body": {
-          "color": "#b31b22"
-        },
-        "torso": {
-          "color": "#b31b22"
-        },
-        "pelvis": {
-          "color": "#8a1218"
-        },
-        "head": {
-          "color": "#d4a017"
-        },
-        "thigh": {
-          "color": "#b31b22"
-        },
-        "knee": {
-          "color": "#d4a017"
-        },
-        "ankle": {
-          "color": "#2a1a1a"
-        },
-        "foot": {
-          "color": "#1c1212"
-        },
-        "upperArm": {
-          "color": "#d4a017"
-        },
-        "forearm": {
-          "color": "#c9961a"
-        },
-        "details": {
-          "color": "#9fe8ff"
-        }
-      },
-      "parts": {
-        "torso_link": {
-          "color": "#b31b22",
-          "blocks": [
-            {
-              "axis": "z",
-              "from": 0.44,
-              "to": 0.56,
-              "color": "#d4a017"
-            }
-          ],
-          "regions": [
-            {
-              "type": "box",
-              "center": [
-                0,
-                0,
-                -0.34
-              ],
-              "size": [
-                0.92,
-                0.92,
-                0.26
-              ],
-              "color": "#7a1014"
-            }
-          ],
-          "decals": [
-            {
-              "shape": "ring",
-              "axis": "x",
-              "u": 0,
-              "v": 0.16,
-              "size": 0.3,
-              "inner": 0.55,
-              "thickness": 0.005,
-              "color": "#d4a017"
-            },
-            {
-              "shape": "circle",
-              "axis": "x",
-              "u": 0,
-              "v": 0.16,
-              "size": 0.16,
-              "thickness": 0.006,
-              "color": "#9fe8ff"
             }
           ]
         }
@@ -301,15 +276,7 @@
       },
       "parts": {
         "torso_link": {
-          "color": "#fbfdfe",
-          "blocks": [
-            {
-              "axis": "z",
-              "from": 0.62,
-              "to": 0.76,
-              "color": "#1499ac"
-            }
-          ]
+          "color": "#fbfdfe"
         }
       },
       "accents": {}
@@ -354,15 +321,7 @@
       },
       "parts": {
         "torso_link": {
-          "color": "#333a41",
-          "blocks": [
-            {
-              "axis": "z",
-              "from": 0.55,
-              "to": 0.68,
-              "color": "#f2c230"
-            }
-          ]
+          "color": "#333a41"
         }
       },
       "accents": {}
@@ -407,15 +366,7 @@
       },
       "parts": {
         "torso_link": {
-          "color": "#22779f",
-          "blocks": [
-            {
-              "axis": "z",
-              "from": 0.58,
-              "to": 0.8,
-              "color": "#6ad5e1"
-            }
-          ]
+          "color": "#22779f"
         }
       },
       "accents": {}

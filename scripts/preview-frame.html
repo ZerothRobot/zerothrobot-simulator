@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>外观预览取景</title>
+  <!--
+    用途：给 scripts/preview-shots.mjs 提供一个"只有机器人和固定机位"的取景页。
+    只有 npm run dev 时才会被访问，不是构建入口（vite.config.js 的 input 里没有它）。
+    页面尺寸就是出图比例（默认 2:1），所以取景不用再裁剪画布，机位完全可复现。
+  -->
+  <style>
+    html, body { background: #eef1ea; height: 100%; margin: 0; overflow: hidden; }
+    #stage { inset: 0; position: fixed; }
+    #stage .scene-canvas { inset: 0; position: absolute; }
+    #stage canvas { display: block; height: 100%; width: 100%; }
+  </style>
+</head>
+<body>
+<div id="stage"></div>
+<script type="module">
+import * as THREE from "three";
+
+import { applyAppearance, APPEARANCE_SKINS, buildRobot, DEFAULT_APPEARANCE, robotPackage } from "/src/simulator/robot-assets.js";
+import { createScene } from "/src/simulator/scene.js";
+
+const params = new URLSearchParams(location.search);
+const mode = params.get("view") || "bust";
+const robotKey = params.get("robot") || "origo";
+
+const view = createScene(document.getElementById("stage"));
+view.grid.visible = false;                      // 网格线进缩略图太脏
+// 卡片里不需要地面：一块干净的天光渐变比"地平线 + 网格"更像产品图。
+view.floor.visible = false;
+{
+  const canvas = document.createElement("canvas");
+  canvas.width = 2;
+  canvas.height = 256;
+  const context = canvas.getContext("2d");
+  const gradient = context.createLinearGradient(0, 0, 0, 256);
+  gradient.addColorStop(0, "#f9faf7");
+  gradient.addColorStop(1, "#e3e8e0");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 2, 256);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  view.scene.background = texture;
+}
+
+// 取景页没有物理，必须按 MJCF 树重建父子关系并套 pos/euler 才能摆出静态姿势。
+function applyStaticPose(asset, nodes) {
+  for (const body of asset.document.querySelectorAll("body")) {
+    const name = body.getAttribute("name");
+    const node = name ? nodes.get(name) : null;
+    if (!node) continue;
+    const pos = body.getAttribute("pos");
+    if (pos) node.position.fromArray(pos.trim().split(/\s+/).map(Number));
+    const euler = body.getAttribute("euler");
+    if (euler) {
+      const [rx, ry, rz] = euler.trim().split(/\s+/).map(Number);
+      node.rotation.set(rx * Math.PI / 180, ry * Math.PI / 180, rz * Math.PI / 180);
+    }
+    const quat = body.getAttribute("quat");
+    if (quat) {
+      const [w, x, y, z] = quat.trim().split(/\s+/).map(Number);
+      node.quaternion.set(x, y, z, w);
+    }
+    let parent = body.parentElement;
+    while (parent && parent.tagName.toLowerCase() !== "body") parent = parent.parentElement;
+    const parentNode = parent ? nodes.get(parent.getAttribute("name")) : null;
+    if (parentNode && node.parent !== parentNode) parentNode.add(node);
+  }
+}
+
+// 固定机位：机身包围盒归一化，卡片是横条，bust 只拍上半身。
+function frame(group) {
+  const box = new THREE.Box3().setFromObject(group);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const canvas = view.renderer.domElement;
+  view.camera.aspect = canvas.clientWidth / canvas.clientHeight;
+  const fov = 30 * Math.PI / 180;
+  // 1.04 只给了 2% 边距，Bridge 这种头盔宽、包围盒贴边的机器人头顶会被切；
+  // 放到 1.18（上下各 9%），并把目标点略微下移，保证整颗头和脚都在画内。
+  const span = mode === "full" ? size.z * 1.18 : mode === "chest" ? size.z * 0.24 : size.z * 0.62;
+  // 竖直方向先定一份距离；竖版画面里横向可能反而成了短板（3/4 视角下投影宽度≈size.x+size.y 的一部分），
+  // 两者取更远的那个，保证机器人在竖条里不被切掉。
+  const aspect = Math.max(0.2, canvas.clientWidth / Math.max(1, canvas.clientHeight));
+  const vertical = span * 1.06;
+  const horizontal = (Math.abs(size.x) + Math.abs(size.y) * 0.6) * 1.12;
+  const distance = (Math.max(vertical, horizontal / aspect) / 2) / Math.tan(fov / 2);
+  const targetZ = mode === "full" ? center.z : mode === "chest" ? box.min.z + size.z * 0.87 : box.min.z + size.z * 0.72;
+  const target = new THREE.Vector3(center.x, center.y, targetZ);
+  // 全身用 3/4 视角更有体积感；半身太偏的话靠近相机的右臂会挡住胸口图案。
+  const direction = (mode === "full"
+    ? new THREE.Vector3(1, -0.42, 0.16)
+    : new THREE.Vector3(1, -0.16, 0.1)).normalize();
+  view.camera.fov = 30;
+  view.camera.position.copy(target).addScaledVector(direction, distance);
+  view.camera.updateProjectionMatrix();
+  view.orbit.target.copy(target);
+  view.orbit.update();
+  return { camera: view.camera.position.toArray(), target: target.toArray(), span, distance, box: { min: box.min.toArray(), max: box.max.toArray() } };
+}
+
+const asset = await robotPackage(robotKey);
+const { group, nodes } = buildRobot(asset);
+applyStaticPose(asset, nodes);
+view.scene.add(group);
+
+const skinOf = (id) => APPEARANCE_SKINS.find((skin) => skin.id === id) || APPEARANCE_SKINS[0];
+const initial = params.get("skin") || DEFAULT_APPEARANCE;
+const state = { ready: false, skin: null, framing: null };
+function apply(skinId) {
+  const skin = skinOf(skinId);
+  applyAppearance(group, skin);
+  state.skin = skin.id;
+  state.framing = frame(group);
+  state.ready = true;
+  return state.skin;
+}
+window.__preview = { state, apply, view, group, THREE };
+
+apply(initial);
+view.renderer.setAnimationLoop(() => {
+  view.orbit.update();
+  view.renderer.render(view.scene, view.camera);
+});
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-﻿import loadMujoco from "@mujoco/mujoco";
+import loadMujoco from "@mujoco/mujoco";
 import * as ort from "onnxruntime-web/wasm";
 import ortMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.mjs?url";
 import * as THREE from "three";
@@ -22,7 +22,9 @@ import {
 import { createSimulationLifecycle } from "./simulation-lifecycle.js";
 import { policiesForRobot } from "./policy-selection.js";
 import { BRIDGE_HISTORY_LENGTH, BRIDGE_OBSERVATION_SIZE } from "./bridge.js";
+import { BRIDGE_WALK_ACTION_SCALE, BRIDGE_WALK_DEFAULT_POSE, BRIDGE_WALK_PHYSICAL_TO_SIM, BRIDGE_WALK_REFERENCE, bridgeWalkReferenceInput, fromBridgeWalkPolicyOrder } from "./bridge-walk.js";
 import { M1_EDU_HISTORY_LENGTH, M1_EDU_OBSERVATION_SIZE } from "./m1-edu.js";
+import { bridgeMotionFrame, normalizeMotionOrientation, parseBridgeMotion } from "./bridge-motion.js";
 import { playSceneGeneration } from "./scene-transition.js";
 import { createOnboarding } from "./onboarding.js";
 import { assertSimulatorCatalog } from "./catalog-validation.js";
@@ -32,6 +34,17 @@ import { terrainXml } from "./physics-xml.js";
 import { createUserControls } from "./user-controls.js";
 import { APPEARANCE_SKINS, applyAppearance, buildRobot, DEFAULT_APPEARANCE, disposeRobot, robotPackage } from "./robot-assets.js";
 import { followRobot } from "./camera-follow.js";
+import {
+  bodyOrientation,
+  createFirstPersonCamera,
+  FPV_FOV,
+  EYE_CLEARANCE,
+  EYE_DROP,
+  lookBy,
+  lookTarget,
+  resetFirstPersonCamera,
+  updateFirstPersonCamera,
+} from "./fpv-camera.js";
 import { motionFrame, parseMotionCatalog } from "./supermimic.js";
 import {
   elementBoxes,
@@ -58,6 +71,14 @@ import {
 ort.env.wasm.wasmPaths = { mjs: ortMjsUrl };
 
 let activeRobotKey = "origo", activePolicyKey = "origoAmp", selectionBusy = false;
+// 根连杆名不写死：新增机器人只要在 robots[*].rootLink 里声明，没有就退回 base_link。
+const ROOT_LINK_CANDIDATES = ["base_link", "pelvis", "trunk", "torso_link", "root"];
+function rootLinkNode(nodes) {
+  const declared = robots[activeRobotKey]?.rootLink;
+  if (declared && nodes?.has(declared)) return nodes.get(declared);
+  for (const name of ROOT_LINK_CANDIDATES) if (nodes?.has(name)) return nodes.get(name);
+  return nodes ? [...nodes.values()][0] ?? null : null;
+}
 
 const $ = (id) => document.getElementById(id);
 const publicAsset = (path) => `${import.meta.env.BASE_URL}${path.replace(/^\/+/, "")}`;
@@ -73,7 +94,12 @@ const simulation = {
   m1EduHistory: new Float32Array(M1_EDU_HISTORY_LENGTH * M1_EDU_OBSERVATION_SIZE),
   bridgeHistory: new Float32Array(BRIDGE_HISTORY_LENGTH * BRIDGE_OBSERVATION_SIZE),
   supermimicHistory: [],
+  // Mini3 Walk 的 10 帧观测历史（每帧 72 维，见 bridge-walk.js）
+  bridgeWalkFrames: [],
   referenceFrame: 0,
+  // 部署说明里的固定时延工况缓冲
+  imuQueue: [],
+  actionPrevious: new Float32Array(21),
   firstSuperMimicObservation: [],
   firstSuperMimicGoal: [],
 };
@@ -81,26 +107,39 @@ let mujoco, model, data, referenceData, policySession, activePolicy, jointAddres
 const policySessionCache = new Map();
 let selectionProgressDownloads;
 let referenceClip, referenceCatalog, referenceRenderedFrame = -1, referenceGhost;
+// Mini3 四动作（v1.1）的参考动作；与 supermimic 的 referenceClip 分开存。
+let bridgeMotionClip = null;
+let bridgeMotionClipRaw = null;
+// 参考虚影的锚点：把 clip 的第 0 帧平移到机器人的初始位姿上（含落地高度差），
+// 这样虚影一开始和实体严格重合，之后按参考轨迹相对展开。
+// 参考资产的根高/根位置本来都不在本模型的坐标系里（origo clip 0.442 且带 -0.02/-0.01 的偏移，
+// Mini3 蒙古舞 clip 起点也不在原点），只补 z 会留下横向错位。
+let referenceAnchor = null;
+// 足球交互：自由关节地址、拖拽状态、进球计数
+let ballAddress = null;
+let ballDrag = null;
+let goalCount = 0;
+// 参考姿态是否归一化到首帧（默认开；dev 钩子可关掉做 A/B）
+let bridgeMotionNormalizeOrientation = true;
 const referenceBodyNodes = new Map();
-const animationRecording = { active: false, frames: [] };
 let physicsStepsPerPolicy = POLICY_PHYSICS_STEPS;
 let cameraFollowVerticalOffset = 0;
+const firstPerson = createFirstPersonCamera();
+// 眼睛相对机身的高度/前向偏移，按当前机器人包围盒算一次（换机器人时重算）。
+let firstPersonRig = { eyeHeight: 0.3, eyeForward: 0.32 };
+let firstPersonUserFov = null;
 // 旧版本存的是调色板 key（titanium…），与当前皮肤 id 不同：不匹配就回落默认，避免"选中态空白"。
+// 默认皮肤换成赤金后，仍停在"旧默认"的老访客会被迁移到新默认——否则他们永远看不到新默认。
+const PREVIOUS_DEFAULT_APPEARANCE = "warm-sand-3tone";
 let appearancePreference = readPreference("zeroth-sim-appearance", DEFAULT_APPEARANCE);
-// 自定义外观（调色台导出或导入的 JSON）存本地，不参与构建。
-function readCustomSkin() {
-  try {
-    const raw = localStorage.getItem("zeroth-sim-appearance-custom");
-    const skin = raw ? JSON.parse(raw) : null;
-    return skin && skin.schema === "roborigo-appearance/2" ? skin : null;
-  } catch { return null; }
+if (appearancePreference === PREVIOUS_DEFAULT_APPEARANCE && DEFAULT_APPEARANCE !== PREVIOUS_DEFAULT_APPEARANCE) {
+  appearancePreference = DEFAULT_APPEARANCE;
 }
-let customSkin = readCustomSkin();
-if (appearancePreference === "custom" && !customSkin) appearancePreference = DEFAULT_APPEARANCE;
-if (appearancePreference !== "custom" && !APPEARANCE_SKINS.some((skin) => skin.id === appearancePreference)) appearancePreference = DEFAULT_APPEARANCE;
-// 统一解析：皮肤 id 或自定义外观对象。
+// 外观只有仓库里那 6 套；调色台已删除，不再有"自定义"这一档。
+try { localStorage.removeItem("zeroth-sim-appearance-custom"); } catch { /* 隐私模式忽略 */ }
+if (!APPEARANCE_SKINS.some((skin) => skin.id === appearancePreference)) appearancePreference = DEFAULT_APPEARANCE;
 function currentAppearance() {
-  return appearancePreference === "custom" && customSkin ? customSkin : appearancePreference;
+  return appearancePreference;
 }
 let actualPolicyDt = POLICY_DT;
 let odometer = 0, odometerX = null, odometerY = null;
@@ -121,7 +160,7 @@ function setNotice(text, error = false) {
   clearTimeout(setNotice.timer);
   setNotice.timer = window.setTimeout(() => {
     toast.hidden = true;
-  }, error ? 6000 : 4000);
+  }, error ? 4000 : 3200);
 }
 
 function setBootStage(text) {
@@ -279,7 +318,7 @@ const fpsGovernor = createFpsGovernor({
   onDowngrade: (next, fps) => {
     sessionFloor = next;
     applyEffectiveQuality();
-    setNotice(`检测到帧率较低（约 ${Math.round(fps)} fps），本次会话已切换到「${TIER_LABELS[next]}」画质；可在顶栏手动改回。`);
+    setNotice(`帧率偏低（约 ${Math.round(fps)} fps），已切到「${TIER_LABELS[next]}」画质；可在顶栏改回来。`);
   },
 });
 
@@ -348,7 +387,7 @@ view.scene.add(walkTargetMarker);
 assertSimulatorCatalog(robots, policies);
 const getRuntimeContext = () => ({
   model, data, policySession, activePolicy, simulation, jointAddresses, actuatorAddresses,
-  referenceClip, terrainSlotSet, selectionBusy,
+  referenceClip, get bridgeMotionClip() { return bridgeMotionClip; }, terrainSlotSet, selectionBusy,
 });
 const policyRuntime = createPolicyRuntime({ ort, THREE, getContext: getRuntimeContext });
 const telemetry = createTelemetry({ $, getContext: getRuntimeContext });
@@ -428,11 +467,10 @@ async function loadRobotOnly(robotKey) {
   setComparisonMode(false);
   $("policy").title = "策略正在后台加载…";
   reset();
-  cameraFollowVerticalOffset = view.orbit.target.z - bodyNodes.get("base_link").position.z;
+  cameraFollowVerticalOffset = view.orbit.target.z - rootLinkNode(bodyNodes).position.z;
   renderTerrain();
   // 首次加载不经过 loadSelection，下拉框要在这里同步，否则会显示成别的机器人。
   $("robotModel").value = robotKey;
-  $("robotModel").title = config.name;
   populatePolicies(robotKey, activePolicyKey);
   $("trackerViewport").setAttribute("aria-label", `${config.name} MuJoCo 策略仿真画面`);
 }
@@ -449,9 +487,20 @@ function createMujocoModel(xml, terrainCount, vfs = robotVfs, config = robots[ac
     if (Math.abs(nextModel.opt.timestep - expectedTimestep) > 1e-9 || !Number.isInteger(ratio) || ratio !== expectedPhysicsSteps) {
       throw new Error(`MuJoCo timestep 必须为 ${expectedTimestep}s，策略周期必须由 ${expectedPhysicsSteps} 个物理步组成。`);
     }
-    const joints = config.jointNames.map((name) => ({ qpos: nextModel.jnt(name).qposadr, dof: nextModel.jnt(name).dofadr }));
+    const joints = config.jointNames.map((name) => ({
+      qpos: nextModel.jnt(name).qposadr,
+      dof: nextModel.jnt(name).dofadr,
+      // 踝关节在契约里另有 ankle_motor_torque_limit（25 N·m），比通用 effort 更严。
+      ankle: /ankle/i.test(name),
+    }));
     const actuators = config.actuatorNames.map((name) => nextModel.actuator(name).id);
     const slots = Array.from({ length: terrainCount }, (_, i) => nextModel.geom(`simulator_terrain_${i}`).id);
+    try {
+      const joint = nextModel.jnt("soccer_ball_free");
+      ballAddress = { qpos: joint.qposadr, dof: joint.dofadr };
+    } catch {
+      ballAddress = null; // 非足球场没有足球
+    }
     referenceData?.delete?.(); referenceData = null;
     data?.delete?.();
     model?.delete?.();
@@ -465,18 +514,15 @@ function createMujocoModel(xml, terrainCount, vfs = robotVfs, config = robots[ac
   }
 }
 
-async function prepareSuperMimicAssets(policy, asset) {
-  if (!referenceCatalog) {
-    const bytes = await fetchBinary(publicAsset(policy.motionFile));
-    referenceCatalog = parseMotionCatalog(new TextDecoder().decode(bytes));
-  }
+// 参考虚影：supermimic（origo）与 Mini3 四动作共用同一套渲染。
+function buildReferenceGhost(asset) {
   if (referenceGhost) {
     view.scene.remove(referenceGhost);
     disposeRobot(referenceGhost);
     referenceBodyNodes.clear();
   }
   const visual = buildRobot(asset);
-  visual.group.name = "supermimic-reference-ghost";
+  visual.group.name = "reference-ghost";
   visual.group.traverse((node) => {
     if (!node.isMesh) return;
     node.material = node.material.clone();
@@ -487,19 +533,57 @@ async function prepareSuperMimicAssets(policy, asset) {
     node.material.opacity = .31;
     node.material.depthWrite = false;
     node.material.roughness = .3;
+    // 半透明的参考虚影不投/不接受阴影：投了会像实体，而且地面的"两个影子"会让人误判谁在动。
+    node.castShadow = false;
+    node.receiveShadow = false;
   });
   referenceGhost = visual.group;
-  view.scene.add(referenceGhost);
+  // 参考虚影暂时不进场景（先关掉）。数据链路全部保留：referenceData 还要用来算落地锚点、
+  // 参考时钟/动作名也照常更新，重新启用只需取消下面这一行注释。
+  // view.scene.add(referenceGhost);
   visual.nodes.forEach((node, name) => referenceBodyNodes.set(name, node));
   referenceData?.delete?.();
   referenceData = new mujoco.MjData(model);
   referenceRenderedFrame = -1;
-  $("motionClip").replaceChildren(...referenceCatalog.clips.map((clip) => new Option(`${clip.title} · ${(clip.frames / referenceCatalog.fps).toFixed(0)} s`, clip.id)));
+}
+
+async function prepareSuperMimicAssets(policy, asset) {
+  referenceAnchor = null;
+  if (!referenceCatalog) {
+    const bytes = await fetchBinary(publicAsset(policy.motionFile));
+    referenceCatalog = parseMotionCatalog(new TextDecoder().decode(bytes));
+  }
+  buildReferenceGhost(asset);
+  $("motionClip").replaceChildren(...referenceCatalog.clips.map((clip) => new Option(motionOptionLabel(shortMotionTitle(clip.title), clip.frames / referenceCatalog.fps), clip.id)));
   syncMotionChips();
+}
+
+// Mini3 四动作：一段权重 + 多段参考动作，界面上一栏。
+async function prepareBridgeMotionAssets(policy, asset) {
+  buildReferenceGhost(asset);
+  $("motionClip").replaceChildren(...policy.motions.map((motion) => {
+    const option = new Option(motionOptionLabel(motion.title, motion.seconds), motion.id);
+    if (motion.note) option.title = motion.note;
+    return option;
+  }));
+  $("motionClip").value = policy.motions[0].id;
+  await loadBridgeMotionClip(policy, policy.motions[0].id);
+  syncMotionChips();
+}
+
+async function loadBridgeMotionClip(policy, id) {
+  const motion = policy.motions.find((entry) => entry.id === id) ?? policy.motions[0];
+  const bytes = await fetchBinary(publicAsset(motion.file));
+  bridgeMotionClipRaw = parseBridgeMotion(new TextDecoder().decode(bytes));
+  bridgeMotionClip = bridgeMotionNormalizeOrientation ? normalizeMotionOrientation(bridgeMotionClipRaw) : bridgeMotionClipRaw;
+  referenceRenderedFrame = -1;
+  referenceAnchor = null;
+  return bridgeMotionClip;
 }
 
 // 跟踪策略的动作片段 chips（借鉴 BE UNLIMITED 的短/长动作 pill）。
 function syncMotionChips() {
+  if (!$("motionChips")) return;   // 动作片段 chips 已下线
   const wrap = $("motionChips");
   wrap.textContent = "";
   if (!referenceCatalog?.clips?.length) { wrap.hidden = true; return; }
@@ -538,6 +622,12 @@ function clearTerrainVisual() {
   terrainVisual.clear();
 }
 
+// 两种跟踪模式的动作下拉统一成「名称 · N s」；origo 的资产标题带英文尾巴（"行走 · Walk"），显示时去掉。
+const shortMotionTitle = (title) => String(title ?? "").split(" · ")[0];
+const motionOptionLabel = (title, seconds) => (Number.isFinite(seconds) && seconds > 0
+  ? `${title} · ${Math.round(seconds)} s`
+  : title);
+
 function addVisualBox(definition, accent = 0x7f9bb0) {
   let geometry;
   if (definition.type === "ramp") {
@@ -550,6 +640,8 @@ function addVisualBox(definition, accent = 0x7f9bb0) {
   const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: accent, roughness: .76, metalness: .03 }));
   mesh.position.set(definition.x, definition.y, definition.z);
   mesh.rotation.z = definition.yaw || 0;
+  // 网顶斜杆要在 x-z 平面内倾斜，绕 y 轴转。
+  mesh.rotation.y = definition.pitch || 0;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   terrainVisual.add(mesh);
@@ -563,37 +655,72 @@ function renderTerrain() {
     renderFootball();
     return;
   }
-  view.floor.material.color.set(terrainState.kind === "flat" ? 0xe4e9e0 : 0xdfe6dc);
+  // 与 scene.js 的初始地面色保持一致：之前这里写回 0xe4e9e0，把 E2 的加深覆盖掉了。
+  view.floor.material.color.set(terrainState.kind === "flat" ? 0xd7ded2 : 0xcfd8ca);
   for (const definition of profileBoxes()) addVisualBox(definition, 0xb0bcb2);
   for (const element of terrainState.elements) for (const definition of elementBoxes(element)) addVisualBox(definition, 0x8fb9bd);
 }
 
-// 足球场：草皮地面 + 白色标线/球门（纯视觉）+ 广告板 + 动态足球。
+// 足球场：草皮贴图（dm_control 素材）+ 球门/广告板（几何体）+ 动态足球。
+// 贴图是 4:3，场地也是 4:3，所以标线不会被拉伸；两张图合计约 41 KB。
+let soccerTextures = null;
+function soccerTextureSet() {
+  if (!soccerTextures) {
+    const loader = new THREE.TextureLoader();
+    const load = (name) => {
+      const texture = loader.load(`/textures/soccer/${name}`);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = 4;
+      return texture;
+    };
+    const pitch = load("pitch.png");
+    // 球面 UV 是等距圆柱投影：球贴图已按 cube 六面烘成经纬图，直接铺一次，不再平铺。
+    const ball = load("ball.png");
+    soccerTextures = { pitch, ball };
+  }
+  return soccerTextures;
+}
+
 function renderFootball() {
-  const { length, width, line, circleR, goalW, goalH, ballR } = FOOTBALL;
-  view.floor.material.color.set(0x4a7c46);
-  const paint = (x, y, sx, sy) => addVisualBox({ type: "box", x, y, z: 0.004, sx, sy, sz: 0.002, yaw: 0 }, 0xf2f4f3);
-  const hl = length / 2, hw = width / 2, t = line / 2;
-  paint(0, hw, hl, t); paint(0, -hw, hl, t);
-  paint(hl, 0, t, hw); paint(-hl, 0, t, hw);
-  paint(0, 0, t, hw);
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(circleR - t, circleR + t, 48),
-    new THREE.MeshStandardMaterial({ color: 0xf2f4f3, roughness: .8 }),
+  const { length, width, line, goalW, goalH, goalDepth, ballR } = FOOTBALL;
+  const textures = soccerTextureSet();
+  view.floor.material.color.set(0x3d6a3c);
+  const pitch = new THREE.Mesh(
+    new THREE.PlaneGeometry(length, width),
+    new THREE.MeshStandardMaterial({ map: textures.pitch, roughness: .95 }),
   );
-  ring.position.z = 0.004;
-  terrainVisual.add(ring);
+  pitch.position.z = 0.003;
+  pitch.receiveShadow = true;
+  terrainVisual.add(pitch);
+  const hl = length / 2, post = line;
+  const backH = goalH * .62;    // 后框比横梁矮，形成向后倾的网顶
+  const bar = (x, y, z, sx, sy, sz) => addVisualBox({ type: "box", x, y, z, sx: sx / 2, sy: sy / 2, sz: sz / 2, yaw: 0 }, 0xf2f4f3);
+  // 网顶两条斜杆：从横梁前端斜着连到后框顶，长度与倾角由前后高度差算出。
+  const roofSpan = Math.hypot(goalDepth, goalH - backH);
+  const roofPitch = Math.atan2(goalH - backH, goalDepth);
   for (const side of [1, -1]) {
-    const post = line;
     for (const y of [goalW / 2, -goalW / 2]) {
-      addVisualBox({ type: "box", x: side * hl, y, z: goalH / 2, sx: post / 2, sy: post / 2, sz: goalH / 2, yaw: 0 }, 0xf2f4f3);
+      bar(side * hl, y, goalH / 2, post, post, goalH);                                  // 前立柱
+      bar(side * (hl + goalDepth), y, backH / 2, post, post, backH);                    // 后立柱
+      bar(side * (hl + goalDepth / 2), y, post / 2, goalDepth, post, post);             // 侧面底杆
+      addVisualBox({
+        type: "box",
+        x: side * (hl + goalDepth / 2),
+        y,
+        z: (goalH + backH) / 2,
+        sx: roofSpan / 2, sy: post / 2, sz: post / 2,
+        // 两侧球门的"后方"方向相反（side=+1 在 +x，side=-1 在 -x），倾角要跟着镜像，
+        // 否则左门的斜杆会朝前上方翘出框外。
+        yaw: 0, pitch: side * roofPitch,
+      }, 0xf2f4f3);                                                                     // 网顶斜杆
     }
-    addVisualBox({ type: "box", x: side * hl, y: 0, z: goalH + post / 2, sx: post / 2, sy: goalW / 2 + post / 2, sz: post / 2, yaw: 0 }, 0xf2f4f3);
+    bar(side * hl, 0, goalH + post / 2, post, goalW + post, post);                      // 前横梁
+    bar(side * (hl + goalDepth), 0, backH + post / 2, post, goalW + post, post);        // 后横梁
   }
   for (const board of footballBoards()) addVisualBox(board, 0xd8dde2);
   const ball = new THREE.Mesh(
-    new THREE.SphereGeometry(ballR, 24, 16),
-    new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: .5 }),
+    new THREE.SphereGeometry(ballR, 20, 14),
+    new THREE.MeshStandardMaterial({ map: textures.ball, roughness: .55 }),
   );
   ball.castShadow = true;
   terrainVisual.add(ball);
@@ -621,7 +748,9 @@ async function applyTerrain() {
     renderTerrain();
     reset();
     setStatus("浏览器物理引擎已就绪", "ready");
-    setNotice(`已应用${terrainState.kind === "flat" && terrainState.elements.length === 0 ? "平地" : "自定义"}地形；物理碰撞已同步。`);
+    // 说清"切到了哪个预设"，而不是笼统地说"已应用自定义地形"。
+  const presetLabel = document.querySelector(`[data-scene-preset="${terrainState.kind}"]`)?.textContent?.trim();
+  setNotice(`已切换到「${presetLabel || (terrainState.kind === "flat" ? "平地训练场" : "该地形")}」，碰撞同步完成。`);
     syncScenePresets();
     applied = true;
   } finally {
@@ -641,7 +770,8 @@ async function stopSimulation(options) {
 
 function populatePolicies(robotKey, selected) {
   $("policy").replaceChildren(...policiesForRobot(policies, robotKey)
-    .map(([key, policy]) => new Option(`${policy.taskLabel} · ${policy.name}`, key, false, key === selected)));
+    // 下拉只显示行为本身（平地行走 / 全身动作跟踪）；参数细节留给 title 与遥测。
+    .map(([key, policy]) => new Option(policy.label ?? `${policy.taskLabel} · ${policy.name}`, key, false, key === selected)));
 }
 
 async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolicy, { quiet = false } = {}) {
@@ -720,22 +850,30 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
       setSelectionProgressStage("正在准备动作跟踪资源");
       await prepareSuperMimicAssets(nextPolicy, robotAsset || await robotPackage(robotKey));
     }
+    if (nextPolicy.mode === "bridgeMotion") {
+      setSelectionProgressStage("正在加载 Mini3 动作参考");
+      await prepareBridgeMotionAssets(nextPolicy, robotAsset || await robotPackage(robotKey));
+    } else {
+      bridgeMotionClip = null;
+      bridgeMotionClipRaw = null;
+    }
     policySession = session; session = null;
     activeRobotKey = robotKey; activePolicyKey = policyKey; activePolicy = nextPolicy;
     simulation.action = new Float32Array(robots[robotKey].jointNames.length);
     userControls.controllerState.keyboardKeys.clear(); userControls.resetJoysticks(); simulation.command.fill(0);
     userControls.configureCommandControls(); userControls.recomputeCommand();
-    setComparisonMode(nextPolicy.mode === "supermimic");
+    setComparisonMode(nextPolicy.mode === "supermimic" || nextPolicy.mode === "bridgeMotion");
     if (nextPolicy.mode === "supermimic") {
       $("motionClip").value = referenceClip?.id && referenceCatalog.clips.some((clip) => clip.id === referenceClip.id) ? referenceClip.id : referenceCatalog.clips[0].id;
       referenceClip = referenceCatalog.clips.find((clip) => clip.id === $("motionClip").value);
-    } else { referenceClip = null; if (referenceGhost) referenceGhost.visible = false; }
+    } else if (nextPolicy.mode !== "bridgeMotion") {
+      referenceClip = null; if (referenceGhost) referenceGhost.visible = false;
+    }
     $("policy").title = `${activePolicy.name} — ${activePolicy.note}`;
-    $("robotModel").title = robots[robotKey].name;
     $("trackerViewport").setAttribute("aria-label", `${robots[robotKey].name} MuJoCo 策略仿真画面`);
     $("actionValues").setAttribute("aria-label", `当前 ${simulation.action.length} 维动作输出`);
     reset();
-    cameraFollowVerticalOffset = view.orbit.target.z - bodyNodes.get("base_link").position.z;
+    cameraFollowVerticalOffset = view.orbit.target.z - rootLinkNode(bodyNodes).position.z;
     renderTerrain(); telemetry.drawActionChart();
     setStatus("浏览器物理引擎已就绪", "ready");
     if (!quiet) finishSelectionProgress();
@@ -764,12 +902,81 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
     $("robotModel").value = activeRobotKey;
     populatePolicies(activeRobotKey, activePolicyKey);
     setSelectionBusy(false);
+    // 外观缩略图是按机器人出的：换机器人后必须重画卡片，否则还是上一台的图。
+    buildAppearanceCards();
     $("start").disabled = $("reset").disabled = !policySession;
-    $("recordMotion").disabled = !policySession;
-    $("exportMotion").disabled = animationRecording.frames.length === 0;
     // 默认即运行：首屏策略就绪后直接开始；切换前在运行则恢复运行。
     if (policySession && (quiet || wasRunning)) startSimulation();
   }
+}
+
+/**
+ * 把默认姿态放到"脚刚好触地"的高度。
+ * 直接按配置的高度放会有两种失败：悬空 -> 起步时自由落体砸一下；陷进地面 ->
+ * 接触求解器用一帧把机身顶出去（Mini3 之前陷 2.25 cm，起步被弹起 15 cm）。
+ * 这里只用与地面（worldbody）之间的接触判断，不受机器人自身穿插干扰。
+ */
+function settleSpawnHeight(target = data) {
+  const deepestGroundContact = () => {
+    let count = 0, deepest = 0;
+    for (let index = 0; index < target.ncon; index += 1) {
+      const contact = typeof target.contact.get === "function" ? target.contact.get(index) : target.contact[index];
+      if (!contact) continue;
+      const bodyA = model.geom_bodyid[contact.geom1];
+      const bodyB = model.geom_bodyid[contact.geom2];
+      if (bodyA !== 0 && bodyB !== 0) continue; // 只认"与地面"的接触
+      count += 1;
+      if (contact.dist < deepest) deepest = contact.dist;
+    }
+    return { count, deepest };
+  };
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    mujoco.mj_forward(model, target);
+    const ground = deepestGroundContact();
+    if (ground.count > 0) {
+      if (ground.deepest > -0.0008) break;                 // 已落地且几乎无穿透
+      target.qpos[2] += Math.min(-ground.deepest + 0.0006, 0.02); // 陷进去 -> 抬起来
+      continue;
+    }
+    if (target.qpos[2] - 0.002 < 0.02) break;              // 防御：别把机身降到地面以下
+    target.qpos[2] -= 0.002;                               // 悬空 -> 一点点降
+  }
+  mujoco.mj_forward(model, target);
+  target.qvel.fill(0);
+}
+
+// 把球放到指定世界坐标（拖拽与"钉住球"共用；物理拍里也会调用，所以必须是模块级函数）。
+function setBallPosition(point) {
+  if (!ballAddress || !data) return;
+  const { length, width, goalW, goalDepth, ballR } = FOOTBALL;
+  // 门内允许越过端线（拖到网里就算进球），门外仍然限制在场地内。
+  const inMouth = Math.abs(point.y) < goalW / 2 - ballR * 0.5;
+  const limitX = (inMouth ? length / 2 + goalDepth : length / 2) - ballR;
+  const limitY = inMouth ? goalW / 2 : width / 2 - ballR;
+  data.qpos[ballAddress.qpos] = THREE.MathUtils.clamp(point.x, -limitX, limitX);
+  data.qpos[ballAddress.qpos + 1] = THREE.MathUtils.clamp(point.y, -limitY, limitY);
+  data.qpos[ballAddress.qpos + 2] = ballR + 0.002;
+  for (let axis = 0; axis < 6; axis += 1) data.qvel[ballAddress.dof + axis] = 0;
+  mujoco.mj_forward(model, data);
+}
+
+// 进球判定：球心越过端线、落在门框内、且高度低于横梁 → 加一分并整场复位。
+function updateGoalDisplay() {
+  const el = $("osdGoals");
+  if (el) el.textContent = `进球 ${goalCount}`;
+}
+
+function checkGoal() {
+  if (!ballAddress || terrainState.kind !== "football" || !data) return;
+  const { length, goalW, goalH } = FOOTBALL;
+  const x = data.qpos[ballAddress.qpos];
+  const y = data.qpos[ballAddress.qpos + 1];
+  const z = data.qpos[ballAddress.qpos + 2];
+  if (Math.abs(x) < length / 2 || Math.abs(y) > goalW / 2 || z > goalH) return;
+  goalCount += 1;
+  updateGoalDisplay();
+  reset();
+  setNotice(`进球！第 ${goalCount} 球，场地已复位。`, false);
 }
 
 function reset() {
@@ -789,6 +996,26 @@ function reset() {
       data.qpos[address.qpos] = frame[13 + index];
       data.qvel[address.dof] = frame[34 + index];
     });
+    // 参考资产记的根高与本模型站立高度不一定一致（origo clip 0.442 / 模型 0.40），
+    // 让机器人先落到地面，再把同一个偏移给虚影，两边才对得上。
+    const clipRoot = [data.qpos[0], data.qpos[1], data.qpos[2]];
+    settleSpawnHeight();
+    // 只在第 0 帧对齐是不够的：参考整段里根高会上下浮动十几厘米，只补一个初值会让虚影在
+    // 蹲下/落地的段落陷进地面。这里在整段上抽样，取各帧"落地所需位移"的最大值，保证整段不穿地。
+    const offsetAt = (pose) => {
+      referenceData.qpos.set(pose.subarray(0, 7), 0);
+      referenceData.qvel.fill(0);
+      jointAddresses.forEach((address, index) => { referenceData.qpos[address.qpos] = pose[13 + index]; });
+      const before = referenceData.qpos[2];
+      settleSpawnHeight(referenceData);
+      return referenceData.qpos[2] - before;
+    };
+    let anchorZ = data.qpos[2] - clipRoot[2];
+    const stride = Math.max(1, Math.floor(referenceClip.frames / 24));
+    for (let frame = 0; frame < referenceClip.frames; frame += stride) {
+      anchorZ = Math.max(anchorZ, offsetAt(motionFrame(referenceClip, frame)));
+    }
+    referenceAnchor = [data.qpos[0] - clipRoot[0], data.qpos[1] - clipRoot[1], anchorZ];
   } else {
     data.qpos[0] = 0;
     data.qpos[1] = 0;
@@ -797,18 +1024,30 @@ function reset() {
     data.qpos[4] = data.qpos[5] = data.qpos[6] = 0;
     activePolicy.defaultPose.forEach((value, index) => { data.qpos[jointAddresses[index].qpos] = value; });
     data.qvel.fill(0);
+    settleSpawnHeight();
+  }
+  if (activePolicy.mode === "bridgeMotion" && bridgeMotionClip) {
+    // 机器人站在原点，虚影按"第 0 帧 = 机器人当前位姿"平移。
+    const clipRoot = bridgeMotionFrame(bridgeMotionClip, 0).rootPosition;
+    referenceAnchor = [data.qpos[0] - clipRoot[0], data.qpos[1] - clipRoot[1], data.qpos[2] - clipRoot[2]];
   }
   data.ctrl.fill(0);
   simulation.command.fill(0);
   simulation.action.fill(0);
+  simulation.actionPrevious?.fill(0);
+  simulation.imuQueue = [];
+  ballDrag = null;
+  updateGoalDisplay();
   simulation.actionHistory = [];
   simulation.origoHistory = [];
   simulation.m1EduHistory.fill(0);
   simulation.bridgeHistory.fill(0);
   simulation.supermimicHistory = [];
+  simulation.bridgeWalkFrames = [];
   simulation.firstSuperMimicObservation = [];
   simulation.firstSuperMimicGoal = [];
   policyRuntime.reset();
+  telemetry.reset?.();
   robotDrag = null;
   dragArrow.visible = false;
   view.orbit.enabled = true;
@@ -817,7 +1056,9 @@ function reset() {
   simulationLifecycle.rebase();
   mujoco.mj_forward(model, data);
   updateRobot();
-  if (activePolicy.mode === "supermimic") updateReferenceScene(true);
+  // 重置会清掉 walkTarget / 里程 / 历史，上一条"已设定行走目标"就不成立了，必须换掉。
+  setNotice("已复位，站位、时间、里程都清零了。", false);
+  if (activePolicy.mode === "supermimic" || activePolicy.mode === "bridgeMotion") updateReferenceScene(true);
 }
 
 const bodyTransformScratch = new THREE.Matrix4();
@@ -844,6 +1085,33 @@ function updateRobot() {
 }
 
 function updateReferenceScene(force = false) {
+  // Mini3 四动作：参考根位姿 + 21 个关节角直接驱动虚影。
+  if (activePolicy?.mode === "bridgeMotion") {
+    if (!bridgeMotionClip || !referenceData || !referenceGhost) {
+      if (referenceGhost) referenceGhost.visible = false;
+      return;
+    }
+    referenceGhost.visible = true;
+    if (force || referenceRenderedFrame !== simulation.referenceFrame) {
+      const frame = bridgeMotionFrame(bridgeMotionClip, simulation.referenceFrame);
+      const anchor = referenceAnchor ?? [0, 0, 0];
+      referenceData.qpos[0] = frame.rootPosition[0] + anchor[0];
+      referenceData.qpos[1] = frame.rootPosition[1] + anchor[1];
+      referenceData.qpos[2] = frame.rootPosition[2] + anchor[2];
+      referenceData.qpos[3] = frame.quaternion[0];
+      referenceData.qpos[4] = frame.quaternion[1];
+      referenceData.qpos[5] = frame.quaternion[2];
+      referenceData.qpos[6] = frame.quaternion[3];
+      referenceData.qvel.fill(0);
+      jointAddresses.forEach((address, index) => { referenceData.qpos[address.qpos] = frame.jointPosition[index]; });
+      mujoco.mj_forward(model, referenceData);
+      updateRobotFromData(referenceData, referenceBodyNodes);
+      referenceRenderedFrame = simulation.referenceFrame;
+    }
+    $("motionClock").textContent = `${(simulation.referenceFrame / bridgeMotionClip.fps).toFixed(2)} s`;
+    $("motionName").textContent = bridgeMotionClip.title;
+    return;
+  }
   if (activePolicy?.mode !== "supermimic" || !referenceClip || !referenceData || !referenceGhost) {
     if (referenceGhost) referenceGhost.visible = false;
     return;
@@ -851,6 +1119,11 @@ function updateReferenceScene(force = false) {
   if (force || referenceRenderedFrame !== simulation.referenceFrame) {
     const frame = motionFrame(referenceClip, simulation.referenceFrame);
     referenceData.qpos.set(frame.subarray(0, 7), 0);
+    // 用与实体共用的锚点平移（含落地高度差与横向起点差），首帧与机器人重合。
+    const anchor = referenceAnchor ?? [0, 0, 0];
+    referenceData.qpos[0] += anchor[0];
+    referenceData.qpos[1] += anchor[1];
+    referenceData.qpos[2] += anchor[2];
     referenceData.qvel.fill(0);
     referenceData.qvel.set(frame.subarray(7, 10), 0);
     const rotation = new THREE.Quaternion(frame[4], frame[5], frame[6], frame[3]).invert();
@@ -865,42 +1138,9 @@ function updateReferenceScene(force = false) {
   }
   const seconds = (simulation.referenceFrame / referenceCatalog.fps).toFixed(2);
   $("motionClock").textContent = `${seconds} s`;
-  $("motionName").textContent = referenceClip.title;
+  $("motionName").textContent = shortMotionTitle(referenceClip.title);
 }
 
-function captureAnimationFrame() {
-  if (animationRecording.frames.length >= 30000) {
-    animationRecording.active = false;
-    $("recordMotion").textContent = "录制动作";
-    setNotice("录制达到 30,000 帧上限，已自动停止。");
-    return;
-  }
-  animationRecording.frames.push({
-    time: Number(data.time.toFixed(3)),
-    root: Array.from(data.qpos.slice(0, 7), (value) => Number(value.toFixed(6))),
-    joints: jointAddresses.map(({ qpos }) => Number(data.qpos[qpos].toFixed(6))),
-    command: Array.from(simulation.command, (value) => Number(value.toFixed(4))),
-    action: Array.from(simulation.action, (value) => Number(value.toFixed(4))),
-  });
-  $("exportMotion").disabled = animationRecording.frames.length === 0;
-}
-
-function exportAnimation() {
-  if (!animationRecording.frames.length) return;
-  const payload = {
-    schema: "origo.animation.v1",
-    robot: activeRobotKey,
-    policy: activePolicyKey,
-    fps: Number((1 / actualPolicyDt).toFixed(3)),
-    jointNames: robots[activeRobotKey].jointNames,
-    frames: animationRecording.frames,
-  };
-  const url = URL.createObjectURL(new Blob([JSON.stringify(payload)], { type: "application/json" }));
-  const link = Object.assign(document.createElement("a"), { href: url, download: `origo-animation-${new Date().toISOString().replaceAll(":", "-")}.json` });
-  link.click();
-  URL.revokeObjectURL(url);
-  setNotice(`已导出 ${animationRecording.frames.length} 帧动画资产。`);
-}
 
 function updatePointer(event) {
   const bounds = view.renderer.domElement.getBoundingClientRect();
@@ -915,6 +1155,48 @@ function robotHit(event) {
 
 function installRobotDrag() {
   const canvas = view.renderer.domElement;
+  // 第一人称下拖动是偏头，不能同时推机器人。
+  const dragAllowed = () => cameraPreset !== "fpv";
+  // 足球拖拽：按在球上时优先接管，避免和机器人拖拽/双击导航抢事件。
+  const ballMesh = () => propNodes.get("soccer_ball") ?? null;
+  const pickBall = (event) => {
+    const mesh = ballMesh();
+    if (!mesh || !ballAddress) return null;
+    updatePointer(event);
+    const hit = raycaster.intersectObject(mesh, true)[0];
+    return hit ? hit.point.clone() : null;
+  };
+  const ballDragPlane = new THREE.Plane();
+  const ballDragTarget = new THREE.Vector3();
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !data || cameraPreset === "fpv") return;
+    const hit = pickBall(event);
+    if (!hit) return;
+    ballDrag = { pointerId: event.pointerId, point: hit.clone() };
+    view.orbit.enabled = false;
+    ballDragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 0, 1), hit);
+    canvas.setPointerCapture?.(event.pointerId);
+    setNotice("拖动足球：松手即落位。", false);
+    event.preventDefault();
+    event.stopPropagation();
+  }, { capture: true });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!ballDrag || event.pointerId !== ballDrag.pointerId) return;
+    updatePointer(event);
+    if (!raycaster.ray.intersectPlane(ballDragPlane, ballDragTarget)) return;
+    ballDrag.point.copy(ballDragTarget);
+    setBallPosition(ballDragTarget);
+    event.stopPropagation();
+  }, { capture: true });
+  const endBallDrag = (event) => {
+    if (!ballDrag || (event && event.pointerId !== ballDrag.pointerId)) return;
+    ballDrag = null;
+    view.orbit.enabled = true;
+    if (event) canvas.releasePointerCapture?.(event.pointerId);
+  };
+  canvas.addEventListener("pointerup", endBallDrag, { capture: true });
+  canvas.addEventListener("pointercancel", endBallDrag, { capture: true });
+
   canvas.addEventListener("dblclick", userControls.setWalkTarget);
   // 触屏没有双击：长按地面设行走目标，按压缩放圈给进度反馈。
   const pressRing = document.createElement("div");
@@ -946,7 +1228,7 @@ function installRobotDrag() {
   canvas.addEventListener("pointercancel", (event) => { longPress.release(event.pointerId); });
   const pointOnDragPlane = (target) => raycaster.ray.intersectPlane(dragPlane, target);
   canvas.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !data) return;
+    if (event.button !== 0 || !data || !dragAllowed()) return;
     const hit = robotHit(event);
     if (!hit) return;
     dragPlane.setFromNormalAndCoplanarPoint(view.camera.getWorldDirection(new THREE.Vector3()), hit.point);
@@ -987,7 +1269,7 @@ function installRobotDrag() {
     view.orbit.enabled = true;
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     canvas.style.cursor = "";
-    if (impulse.lengthSq() > .0025) setNotice("已向机器人施加拖拽向量。", false);
+    if (impulse.lengthSq() > .0025) setNotice("这是推它一下，不是搬运。倒了按顶栏「复位」。", false);
     event.preventDefault();
     event.stopImmediatePropagation();
   };
@@ -1005,13 +1287,16 @@ const simulationLifecycle = createSimulationLifecycle({
     const inferStart = performance.now();
     if (!await policyRuntime.step(isCurrent) || !isCurrent()) return;
     lastInferMs = performance.now() - inferStart;
+    pushInferSample(lastInferMs);
     for (let index = 0; index < physicsStepsPerPolicy; index += 1) {
-      policyRuntime.applyControl();
+      policyRuntime.applyControl(index);
       mujoco.mj_step(model, data);
     }
     simulation.elapsed = data.time;
     osdStepCount += 1;
-    if (animationRecording.active) captureAnimationFrame();
+    // 拖拽中的球每拍钉在指针位置（pointermove 之间不会被重力拽下去）
+    if (ballDrag && ballAddress) setBallPosition(ballDrag.point);
+    checkGoal();
     if (activePolicy.mode === "supermimic") {
       simulation.referenceFrame += 1;
       if (simulation.referenceFrame >= referenceClip.frames) {
@@ -1019,18 +1304,23 @@ const simulationLifecycle = createSimulationLifecycle({
         setNotice("参考动作播放完毕，已回到起点。");
       }
     }
+    if (activePolicy.mode === "bridgeMotion" && bridgeMotionClip) {
+      // 契约 boundary: clamp —— 播到末帧就保持，不回到起点。
+      simulation.referenceFrame = Math.min(simulation.referenceFrame + 1, bridgeMotionClip.frames - 1);
+    }
     if (data.qpos[2] < -0.2) {
       reset();
-      setNotice("机器人离开场地，已自动重置。");
+      setNotice("跑出场地了，已自动复位。");
     }
   },
   onError: (error) => {
     setStatus(`运行失败：${error.message}`, "error");
     setNotice(error.message, true);
-  },
-  onStateChange: (running, reason) => {
+  },  onStateChange: (running, reason) => {
     $("start").textContent = reason === "hidden" || reason === "suspended" ? "继续" : running ? "暂停" : "开始";
-    if (reason === "hidden") setStatus("已暂停（页面不可见）", "ready");
+    // 恢复运行时必须把暂停文案撤掉，否则会出现"按钮是暂停、状态写着已暂停"的自相矛盾。
+    if (running) setStatus("浏览器物理引擎已就绪", "ready");
+    else if (reason === "hidden") setStatus("已自动暂停（切回本页继续）", "ready");
   },
 });
 
@@ -1039,10 +1329,11 @@ function startSimulation() {
 }
 
 let renderLoopActive = false, renderFrameHandle = null;
-let lastFrameTs = null, fpsEma = 0, osdLastDraw = 0;
+let lastFrameTs = null, lastFrameDelta = 1 / 60, fpsEma = 0, osdLastDraw = 0;
 let osdStepCount = 0, osdLastSteps = 0, osdHzLastTs = 0;
 function renderFrame(timestamp) {
   const now = Number.isFinite(timestamp) ? timestamp : performance.now();
+  lastFrameDelta = lastFrameTs === null ? 1 / 60 : Math.min(0.1, Math.max(0.001, (now - lastFrameTs) / 1000));
   if (lastFrameTs !== null && now > lastFrameTs) {
     const instant = 1000 / (now - lastFrameTs);
     fpsEma = fpsEma ? fpsEma * .9 + instant * .1 : instant;
@@ -1050,38 +1341,65 @@ function renderFrame(timestamp) {
   lastFrameTs = now;
   if (qualityPreference === "auto") fpsGovernor.frame(now, sessionFloor);
   updateRobot();
-  const rootBody = bodyNodes.get("base_link");
+  const rootBody = rootLinkNode(bodyNodes);
   if (rootBody) {
     if (odometerX !== null) odometer += Math.hypot(rootBody.position.x - odometerX, rootBody.position.y - odometerY);
     odometerX = rootBody.position.x; odometerY = rootBody.position.y;
   }
   if (rootBody && cameraPreset === "fpv") {
-    view.camera.position.set(rootBody.position.x, rootBody.position.y, rootBody.position.z + .22);
-    view.camera.lookAt(rootBody.position.x + 1, rootBody.position.y, rootBody.position.z + .12);
+    const { yaw, pitch } = bodyOrientation([rootBody.quaternion.x, rootBody.quaternion.y, rootBody.quaternion.z, rootBody.quaternion.w]);
+    const frame = updateFirstPersonCamera(firstPerson, {
+      dt: lastFrameDelta,
+      base: [rootBody.position.x, rootBody.position.y, rootBody.position.z],
+      yaw,
+      pitch,
+      velocity: [data.qvel[0], data.qvel[1]],
+      eyeHeight: firstPersonRig.eyeHeight,
+      eyeForward: firstPersonRig.eyeForward,
+      now,
+    });
+    view.camera.position.set(frame.position[0], frame.position[1], frame.position[2]);
+    const target = lookTarget(frame, 2);
+    view.camera.lookAt(target[0], target[1], target[2]);
+    if (view.camera.fov !== FPV_FOV) {
+      view.camera.fov = FPV_FOV;
+      view.camera.updateProjectionMatrix();
+    }
   } else if (rootBody && cameraFollowEnabled) followRobot(view.camera, view.orbit, rootBody.position, cameraFollowVerticalOffset);
   updateReferenceScene();
-  $("clock").textContent = `${simulation.elapsed.toFixed(2)} s`;
+  // 暂停状态下也要能判进球（拖拽进网就该算分），所以放在渲染循环里而不是物理步里。
+  checkGoal();
+  // 阴影框跟着机器人走（光源与目标点每帧搬到它头上），否则走远了阴影会被裁掉/拉花。
+  if (rootBody) view.followLight(rootBody.position);
   if (userControls.walkTarget) walkTargetMarker.scale.setScalar(1 + Math.sin(now * .005) * .08);
   telemetry.updateTelemetry();
-  if (now - osdLastDraw > 250) {
+  // 统一到同一个 100 ms 遥测节拍：之前时钟每帧、Hz/推理 250 ms、曲线 100 ms，
+  // 截图取证时会出现"时钟 38 s 但物理时间 0.02 s"这种自相矛盾的组合。
+  if (now - osdLastDraw > 100) {
     osdLastDraw = now;
+    $("clock").textContent = `${simulation.elapsed.toFixed(2)} s`;
     $("osdFps").textContent = `${Math.round(fpsEma)} FPS`;
     // 实测策略步频：暂停或掉速时如实显示，而不是标称周期。
     const measuredHz = osdHzLastTs ? (osdStepCount - osdLastSteps) * 1000 / (now - osdHzLastTs) : 0;
     osdLastSteps = osdStepCount; osdHzLastTs = now;
-    $("osdHz").textContent = `${Math.round(measuredHz)} HZ`;
-    $("devHz").textContent = `${Math.round(measuredHz)} Hz`;
-    $("devInferMs").textContent = `${lastInferMs.toFixed(1)} ms`;
+    // 暂停时不显示 0 HZ（容易被读成卡顿）：直接写"暂停"，恢复后回到实时步频。
+    const hzText = simulation.running ? `${Math.round(measuredHz)} HZ` : "暂停";
+    $("osdHz").textContent = hzText;
+    $("devHz").textContent = simulation.running ? `${Math.round(measuredHz)} Hz` : "暂停";
+    $("devInferMs").textContent = `${inferPercentile(0.5).toFixed(1)} ms`;
+    $("devInferMs").title = `推理 p50 ${inferPercentile(0.5).toFixed(2)} / p95 ${inferPercentile(0.95).toFixed(2)} ms（近 ${inferSamples.length} 次）`;
     // 收起态也保留关键摘要：控制=当前指令+高度，遥测=Hz/推理/接触。
     if (data) {
       $("libControlSummary").innerHTML = `vx <b>${simulation.command[0].toFixed(2)}</b> vy <b>${simulation.command[1].toFixed(2)}</b> ω <b>${simulation.command[2].toFixed(2)}</b> 高 <b>${data.qpos[2].toFixed(2)}m</b>`;
-      $("libTelemetrySummary").innerHTML = `<b>${Math.round(measuredHz)}Hz</b> 推理 <b>${lastInferMs.toFixed(1)}ms</b> 接触 <b>${data.ncon ?? 0}</b>`;
+      $("libTelemetrySummary").innerHTML = `<b>${simulation.running ? `${Math.round(measuredHz)}Hz` : "暂停"}</b> 推理 <b>${inferPercentile(0.5).toFixed(1)}ms</b> 接触 <b>${data.ncon ?? 0}</b>`;
     }
-    $("osdDist").textContent = `${odometer.toFixed(1)} M`;
+    $("osdDist").textContent = `路程 ${odometer.toFixed(1)} m`;
     $("osdTier").textContent = effectiveTier().toUpperCase();
     $("inputMode").textContent = lastInput ? ({ keyboard: "键盘", touch: "触屏", mouse: "鼠标", pen: "触控笔", gamepad: "手柄" })[lastInput] || lastInput : "自动";
   }
-  view.orbit.update();
+  // 第一人称的机位由 lookAt 直接给定，OrbitControls 每帧 update 会把镜头
+  // 重新对准 orbit.target（机器人），结果就是"从机器人身上往回看"。
+  if (cameraPreset !== "fpv") view.orbit.update();
   view.renderer.render(view.scene, view.camera);
   renderFrameHandle = requestAnimationFrame(renderFrame);
 }
@@ -1096,17 +1414,27 @@ document.addEventListener("visibilitychange", () => {
   else { fpsGovernor.reset(); startRenderLoop(); }
 });
 
-for (const [key, config] of Object.entries(robots)) $("robotModel").add(new Option(`机器人 · ${config.name}`, key));
+// 机器人下拉只留型号名（Roborigo / Bridge / M1 EDU），不再给每个选项挂 title：
+// 悬停时弹出的"Roborigo · 21 DOF"对体验者只是干扰。
+for (const [key, config] of Object.entries(robots)) {
+  $("robotModel").add(new Option(config.label ?? config.name, key));
+}
 populatePolicies(activeRobotKey, activePolicyKey);
 $("robotModel").onchange = () => loadSelection($("robotModel").value).catch((error) => setNotice(error.message, true));
 $("policy").onchange = () => loadSelection(activeRobotKey, $("policy").value).catch((error) => setNotice(error.message, true));
 $("motionClip").onchange = async () => {
-  if (selectionBusy || activePolicy?.mode !== "supermimic") return;
+  const trackingMode = activePolicy?.mode;
+  if (selectionBusy || (trackingMode !== "supermimic" && trackingMode !== "bridgeMotion")) return;
   setSelectionBusy(true);
   try {
     await stopSimulation();
-    referenceClip = referenceCatalog.clips.find((clip) => clip.id === $("motionClip").value);
-    if (!referenceClip) throw new Error("未找到所选 SuperMimic 动作轨迹");
+    if (trackingMode === "bridgeMotion") {
+      setSelectionProgressStage("正在加载 Mini3 动作参考");
+      await loadBridgeMotionClip(activePolicy, $("motionClip").value);
+    } else {
+      referenceClip = referenceCatalog.clips.find((clip) => clip.id === $("motionClip").value);
+      if (!referenceClip) throw new Error("未找到所选 SuperMimic 动作轨迹");
+    }
     syncMotionChips();
     reset();
   } catch (error) {
@@ -1115,21 +1443,13 @@ $("motionClip").onchange = async () => {
     setSelectionBusy(false);
   }
 };
-$("recordMotion").onclick = () => {
-  animationRecording.active = !animationRecording.active;
-  if (animationRecording.active) animationRecording.frames = [];
-  $("recordMotion").textContent = animationRecording.active ? "停止录制" : "录制动作";
-  $("exportMotion").disabled = animationRecording.frames.length === 0;
-  setNotice(animationRecording.active ? "开始录制仿真动作。" : `录制结束，共 ${animationRecording.frames.length} 帧。`);
-};
-$("exportMotion").onclick = exportAnimation;
 
 async function requestSimulatorFullscreen() {
   if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
   try {
     await document.documentElement.requestFullscreen({ navigationUI: "hide" });
   } catch {
-    setNotice("当前浏览器未授予全屏权限，可继续在页面内运行。", true);
+    setNotice("这个浏览器没给全屏权限，页面里照常能用。", true);
   }
 }
 
@@ -1166,19 +1486,7 @@ const libMedia = matchMedia("(min-width: 980px)");
 const libs = { appearance: $("libAppearance"), scene: $("libScene"), control: $("libControl"), telemetry: $("libTelemetry") };
 let activeLib = null;
 
-function syncLibFolds() {
-  for (const node of Object.values(libs)) {
-    const fold = node.querySelector(".lib-fold");
-    const collapsed = node.classList.contains("collapsed");
-    fold.textContent = collapsed ? "+" : "−";
-    fold.setAttribute("aria-expanded", String(!collapsed));
-  }
-}
-function foldLib(key, open) {
-  libs[key].classList.toggle("collapsed", !open);
-  syncLibFolds();
-  if (open && key === "telemetry") telemetry.drawActionChart();
-}
+// 折叠（库头上的 −/+）已移除：四个库在桌面端始终展开，移动端由底部 tab 切换。
 function syncSetupTabs() {
   for (const tab of document.querySelectorAll("#setupTabs [data-lib]")) {
     const on = tab.dataset.lib === activeLib;
@@ -1195,13 +1503,11 @@ function renderDrawer() {
   $("monitorPanel").hidden = true;
   if (activeLib) {
     drawer.append(libs[activeLib]);
-    libs[activeLib].classList.remove("collapsed");
     if (activeLib === "control") { $("wbCmdSlot").append($("cmdPanel")); $("cmdPanel").hidden = false; }
     if (activeLib === "telemetry") { $("wbTelemetrySlot").append($("monitorPanel")); $("monitorPanel").hidden = false; telemetry.drawActionChart(); }
   } else {
     $("scene").append($("cmdPanel"), $("monitorPanel"));
   }
-  syncLibFolds();
 }
 function layoutLibs() {
   const desktop = libMedia.matches;
@@ -1215,15 +1521,11 @@ function layoutLibs() {
     $("wbTelemetrySlot").append($("monitorPanel"));
     $("cmdPanel").hidden = false;
     $("monitorPanel").hidden = false;
-    syncLibFolds();
   } else {
     renderDrawer();
   }
   syncSetupTabs();
   syncScenePresets();
-}
-for (const [key, node] of Object.entries(libs)) {
-  node.querySelector(".lib-fold").onclick = () => foldLib(key, node.classList.contains("collapsed"));
 }
 for (const tab of document.querySelectorAll("#setupTabs [data-lib]")) {
   tab.onclick = () => { activeLib = activeLib === tab.dataset.lib ? null : tab.dataset.lib; renderDrawer(); syncSetupTabs(); };
@@ -1232,7 +1534,7 @@ libMedia.addEventListener("change", layoutLibs);
 // 移动端点抽屉/tab 以外即收起。
 document.addEventListener("pointerdown", (event) => {
   if (libMedia.matches || activeLib === null) return;
-  if ($("setupDrawer").contains(event.target) || $("setupTabs").contains(event.target) || $("topTools").contains(event.target)) return;
+  if ($("setupDrawer").contains(event.target) || $("setupTabs").contains(event.target)) return;
   activeLib = null; renderDrawer(); syncSetupTabs();
 });
 
@@ -1248,21 +1550,9 @@ function buildAppearanceCards() {
     const baseColor = skin.groups?.body?.color || "#d8bd8d";
     const tones = [baseColor, skin.groups?.legs?.color || baseColor, skin.groups?.arms?.color || baseColor]
       .map((color) => `<i style="background:${color}"></i>`).join("");
-    card.innerHTML = `<span class="swatch"><span class="tones">${tones}</span><img class="thumb" alt="" loading="lazy" src="${publicAsset(`previews/${skin.id}.png`)}" onerror="this.remove()"></span><span class="nm">${skin.title}</span>`;
+    card.innerHTML = `<span class="swatch"><span class="tones">${tones}</span><img class="thumb" alt="" loading="lazy" decoding="async" src="${publicAsset(`previews/${activeRobotKey}/${skin.id}.png`)}" onerror="this.remove()"></span><span class="nm">${skin.title}</span>`;
+    card.title = `${skin.title}（${skin.id}）`;
     card.onclick = () => setAppearance(skin.id);
-    wrap.append(card);
-  }
-  if (customSkin) {
-    const card = document.createElement("button");
-    card.className = "cardlet";
-    card.dataset.appearance = "custom";
-    card.setAttribute("aria-pressed", String(appearancePreference === "custom"));
-    const baseColor = customSkin.groups?.body?.color || "#cccccc";
-    const tones = [baseColor, customSkin.groups?.legs?.color || baseColor, customSkin.groups?.arms?.color || baseColor]
-      .map((color) => `<i style="background:${color}"></i>`).join("");
-    card.innerHTML = `<span class="swatch"><span class="tones">${tones}</span></span><span class="nm">${customSkin.title || "自定义"}</span>`;
-    card.title = "自定义外观（调色台导出或导入的 JSON）";
-    card.onclick = () => setAppearance("custom");
     wrap.append(card);
   }
   syncAppearanceCards();
@@ -1275,40 +1565,6 @@ function syncAppearanceCards() {
   }
 }
 
-// 导入外观 JSON：立即套用并记在本地；不写进仓库，也不参与构建。
-function importAppearanceFile(file) {
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const skin = JSON.parse(String(reader.result));
-      if (skin?.schema !== "roborigo-appearance/2" || !skin.groups?.body?.color) {
-        throw new Error("不是 roborigo-appearance/2 外观文件（需要 schema 与 groups.body.color）");
-      }
-      customSkin = skin;
-      localStorage.setItem("zeroth-sim-appearance-custom", JSON.stringify(skin));
-      setAppearance("custom");
-      setNotice(`已应用外观「${skin.title || skin.id || "自定义"}」。`);
-    } catch (error) {
-      setNotice(`外观导入失败：${error.message}`, true);
-    }
-  };
-  reader.readAsText(file);
-}
-$("appearanceImport").onclick = () => $("appearanceFile").click();
-$("appearanceFile").onchange = (event) => {
-  importAppearanceFile(event.target.files?.[0]);
-  event.target.value = "";
-};
-// 把 JSON 直接拖到外观栏同样生效。
-const appearanceLib = $("libAppearance");
-appearanceLib.addEventListener("dragover", (event) => { event.preventDefault(); appearanceLib.classList.add("drop"); });
-appearanceLib.addEventListener("dragleave", () => appearanceLib.classList.remove("drop"));
-appearanceLib.addEventListener("drop", (event) => {
-  event.preventDefault();
-  appearanceLib.classList.remove("drop");
-  importAppearanceFile(event.dataTransfer?.files?.[0]);
-});
 
 const presetButtons = [...document.querySelectorAll("[data-scene-preset]")];
 function syncScenePresets() {
@@ -1334,7 +1590,9 @@ for (const button of presetButtons) {
 function setAppearance(key) {
   appearancePreference = key;
   writePreference("zeroth-sim-appearance", key);
-  applyAppearance(robot, key);
+  // "custom" 只是一个标记，真正要交给渲染的是导入的那份 JSON；
+  // 直接传字符串会查不到皮肤 id，静默回落成默认皮肤（提示却说"已应用"）。
+  applyAppearance(robot, currentAppearance());
   syncAppearanceCards();
 }
 buildAppearanceCards();
@@ -1342,15 +1600,40 @@ buildAppearanceCards();
 let cameraFollowEnabled = true;
 let cameraPreset = "orbit";
 let lastInferMs = 0;
+// 单次采样抖动可达 3~4 倍，界面只报滑窗分位（保持 60 个样本）。
+const inferSamples = [];
+function pushInferSample(ms) {
+  inferSamples.push(ms);
+  if (inferSamples.length > 60) inferSamples.shift();
+}
+function inferPercentile(p) {
+  if (!inferSamples.length) return 0;
+  const sorted = [...inferSamples].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+}
+// 按机器人包围盒算第一人称锚点：眼睛放头顶下方 6 cm、正面外侧 5 cm，
+// 这样无论 Origo/Mini3/M1 都不会把镜头埋进躯干里。
+function measureFirstPersonRig() {
+  const box = new THREE.Box3().setFromObject(robot);
+  const base = rootLinkNode(bodyNodes);
+  if (box.isEmpty() || !base) return;
+  const top = box.max.z - base.position.z;
+  const halfDepth = Math.max(Math.abs(box.max.x - base.position.x), Math.abs(box.min.x - base.position.x));
+  firstPersonRig = {
+    eyeHeight: Math.max(0.12, top - EYE_DROP),
+    eyeForward: Math.max(0.12, halfDepth + EYE_CLEARANCE),
+  };
+}
+
 function resetView() {
   const config = robots[activeRobotKey];
   view.camera.position.fromArray(config.camera);
   view.orbit.target.set(0, 0, config.target);
-  const rootBody = bodyNodes.get("base_link");
+  const rootBody = rootLinkNode(bodyNodes);
   if (rootBody) cameraFollowVerticalOffset = view.orbit.target.z - rootBody.position.z;
   view.orbit.update();
 }
-$("hudResetView").onclick = resetView;
+$("hudResetView").onclick = () => { resetView(); setNotice("镜头已对回机器人。", false); };
 // 中键平移时停止跟随机身：camera-follow 每帧把 orbit.target 拉回机器人，
 // 否则一松手视角就弹回去，等于没有平移。
 view.renderer.domElement.addEventListener("pointerdown", (event) => {
@@ -1361,7 +1644,28 @@ $("cameraPreset").onchange = (event) => {
   cameraFollowEnabled = cameraPreset === "follow" || cameraPreset === "fpv";
   view.orbit.autoRotate = cameraPreset === "spin";
   view.orbit.enabled = cameraPreset !== "fpv";
+  if (cameraPreset === "fpv") {
+    // 第一人称用更宽的视场（42° 像望远镜）；退出时还原。
+    firstPersonUserFov ??= view.camera.fov;
+    resetFirstPersonCamera(firstPerson);
+    measureFirstPersonRig();
+    setNotice("第一人称：拖动画面转头，松手 1.2 秒后自动回正。", false);
+  } else if (firstPersonUserFov !== null) {
+    view.camera.fov = firstPersonUserFov;
+    view.camera.updateProjectionMatrix();
+    firstPersonUserFov = null;
+  }
   if (cameraPreset === "orbit" || cameraPreset === "spin") resetView();
+};
+
+// 第一人称下拖动画面 = 偏头；不能用它拖动机器人（会变成"直视自己"）。
+view.renderer.domElement.addEventListener("pointermove", (event) => {
+  if (cameraPreset !== "fpv" || !event.buttons) return;
+  lookBy(firstPerson, event.movementX || 0, event.movementY || 0, 0.0032, performance.now());
+});
+$("hudFullscreen").onclick = () => {
+  if (document.fullscreenElement) document.exitFullscreen?.();
+  else void requestSimulatorFullscreen();
 };
 $("hudScreenshot").onclick = () => {
   view.renderer.render(view.scene, view.camera);
@@ -1369,20 +1673,10 @@ $("hudScreenshot").onclick = () => {
   link.download = `zeroth-simulator-${Date.now()}.png`;
   link.href = view.renderer.domElement.toDataURL("image/png");
   link.click();
-  setNotice("已保存截图。");
+  setNotice("截图已保存。");
 };
-$("hudFullscreen").onclick = () => {
-  if (document.fullscreenElement) document.exitFullscreen?.();
-  else void requestSimulatorFullscreen();
-};
-$("hudManual").onclick = () => onboarding.open();
-$("devCopyState").onclick = async () => {
-  const ctx = getRuntimeContext();
-  if (!ctx.data) return;
-  const state = { time: ctx.data.time, qpos: Array.from(ctx.data.qpos), qvel: Array.from(ctx.data.qvel), command: [...ctx.simulation.command], action: [...ctx.simulation.action], ncon: ctx.data.ncon };
-  try { await navigator.clipboard.writeText(JSON.stringify(state)); setNotice("已复制状态 JSON。"); }
-  catch { setNotice("复制失败：浏览器未授权剪贴板。", true); }
-};
+$("topManual").onclick = () => onboarding.open();
+// 遥测「复制」已移除：桌面端不需要导出状态 JSON 的入口。
 // 库行/底栏高度回写 CSS 变量，让画布与浮层让出空间。
 new ResizeObserver(() => {
   document.documentElement.style.setProperty("--dock-h", `${libMedia.matches ? $("dock").offsetHeight : 0}px`);
@@ -1397,41 +1691,17 @@ const syncJoystickHeight = () => document.documentElement.style.setProperty("--j
 if (joystickProbe) new ResizeObserver(syncJoystickHeight).observe(joystickProbe);
 syncJoystickHeight();
 
-let hudHidden = new URLSearchParams(location.search).get("hud") === "0";
-function applyHudVisibility() {
-  document.body.classList.toggle("hud-hidden", hudHidden);
-  $("hudRestore").hidden = !hudHidden;
+// 「隐藏界面」整条功能已移除（按钮、C 键、显示按钮、URL 参数）。
+if (new URLSearchParams(location.search).get("hud") === "0") {
   const url = new URL(location.href);
-  if (hudHidden) url.searchParams.set("hud", "0"); else url.searchParams.delete("hud");
+  url.searchParams.delete("hud");
   history.replaceState(null, "", url);
 }
-function toggleHud() { hudHidden = !hudHidden; applyHudVisibility(); }
-$("hudHide").onclick = toggleHud;
-$("hudRestore").onclick = toggleHud;
-document.addEventListener("keydown", (event) => {
-  if (event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.key.toLowerCase() !== "c") return;
-  const target = event.target;
-  if (target?.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target?.tagName)) return;
-  toggleHud();
-});
-applyHudVisibility();
 
-$("onboardingReplay").onclick = () => {
-  $("topTools").open = false;
-  onboarding.open();
-};
-$("topTools").addEventListener("click", (event) => {
-  if (event.target.closest("button, a")) $("topTools").open = false;
-});
-document.addEventListener("click", (event) => {
-  if (!$("topTools").contains(event.target)) $("topTools").open = false;
-});
-$("cmdClose").onclick = () => { if (libMedia.matches) foldLib("control", false); else { activeLib = null; renderDrawer(); syncSetupTabs(); } };
-$("monitorClose").onclick = () => { if (libMedia.matches) foldLib("telemetry", false); else { activeLib = null; renderDrawer(); syncSetupTabs(); } };
+
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
-  if (userControls.walkTarget) { userControls.clearWalkTarget(); userControls.recomputeCommand(); setNotice("已取消自动行走目标。", false); }
+  if (userControls.walkTarget) { userControls.clearWalkTarget(); userControls.recomputeCommand(); setNotice("目标已取消。", false); }
   if (!libMedia.matches && activeLib !== null) { activeLib = null; renderDrawer(); syncSetupTabs(); }
 });
 userControls.install();
@@ -1450,12 +1720,158 @@ initializeMujoco()
     $("robotModel").disabled = false;
     layoutLibs();
     installRobotDrag();
+    measureFirstPersonRig();
+    // 换机器人后外观缩略图要跟着换（同一个皮肤在不同机身上长得不一样）。
+    buildAppearanceCards();
     if (import.meta.env.DEV) {
       window.__simulatorDebug = {
+        // 地形/安全带等场景几何的检查口（只读，供调试与评审用）
+        sceneInfo: () => {
+          const out = [];
+          view.scene.traverse((node) => {
+            if (!node.isMesh || !node.geometry?.boundingBox) node.geometry?.computeBoundingBox?.();
+            if (!node.isMesh) return;
+            const box = node.geometry.boundingBox;
+            if (!box) return;
+            out.push({
+              type: node.geometry.type,
+              color: node.material?.color?.getHexString?.() ?? null,
+              z: Number(node.position.z.toFixed(4)),
+              size: [Number((box.max.x - box.min.x).toFixed(2)), Number((box.max.y - box.min.y).toFixed(2))],
+            });
+          });
+          return out.filter((item) => item.type === "ShapeGeometry" || item.type === "PlaneGeometry");
+        },
         scenePointToClient: (x, y) => {
           const point = new THREE.Vector3(x, y, -.002).project(view.camera);
           const bounds = view.renderer.domElement.getBoundingClientRect();
           return { x: bounds.left + (point.x + 1) * bounds.width / 2, y: bounds.top + (1 - point.y) * bounds.height / 2, depth: point.z };
+        },
+        // 虚影诊断（仅 dev）：偏移、参考根高、虚影与实体各自的接触高度。
+        ghostInfo: () => {
+          if (!referenceData) return null;
+          const lowest = (target) => {
+            let min = Infinity;
+            for (let geom = 0; geom < model.ngeom; geom += 1) {
+              if (model.geom_bodyid[geom] === 0) continue;
+              min = Math.min(min, target.geom_xpos[geom * 3 + 2]);
+            }
+            return Number.isFinite(min) ? Number(min.toFixed(3)) : null;
+          };
+          return {
+            mode: activePolicy?.mode,
+            anchor: referenceAnchor === null ? null : referenceAnchor.map((v) => Number(v.toFixed(3))),
+            ghostRootZ: Number(referenceData.qpos[2].toFixed(3)),
+            ghostLowest: lowest(referenceData),
+            robotRootZ: Number(data.qpos[2].toFixed(3)),
+            robotLowest: lowest(data),
+            frame: simulation.referenceFrame,
+          };
+        },
+        // 参考姿态归一化开关（仅 dev）：true 表示用 q0^-1 · q。
+        setOrientationNormalize: (enabled) => {
+          bridgeMotionNormalizeOrientation = Boolean(enabled);
+          if (bridgeMotionClipRaw) {
+            bridgeMotionClip = enabled ? normalizeMotionOrientation(bridgeMotionClipRaw) : bridgeMotionClipRaw;
+          }
+          return { normalized: bridgeMotionNormalizeOrientation };
+        },
+        // 参数扫描钩子（仅 dev）：力矩上限倍率、地面摩擦。用于排查 breaking/backtuck 的失败原因。
+        setEffortScale: (scale) => {
+          if (!activePolicy) return null;
+          activePolicy._effortBase ??= Array.from(activePolicy.effort);
+          activePolicy.effort = activePolicy._effortBase.map((value) => value * scale);
+          return { scale, max: Math.max(...activePolicy.effort) };
+        },
+        setGroundFriction: (friction) => {
+          let count = 0;
+          for (let geom = 0; geom < model.ngeom; geom += 1) {
+            if (model.geom_bodyid[geom] !== 0) continue;
+            model.geom_friction[geom * 3] = friction;
+            count += 1;
+          }
+          return { friction, geoms: count };
+        },
+        // 运行开关（仅 dev）：验收脚本点按钮会被 busy/焦点影响，直接调内部函数更稳。
+        startRun: () => { startSimulation(); return { running: simulation.running }; },
+        stopRun: async () => { await stopSimulation(); return { running: simulation.running }; },
+        // 时延工况开关（仅 dev）：用于 A/B 对比无时延 / 固定时延（IMU 20 ms + 电机 8 ms）。
+        setDelay: (imuTicks, motorSteps) => {
+          if (!activePolicy) return null;
+          activePolicy.imuDelayTicks = imuTicks;
+          activePolicy.motorDelaySteps = motorSteps;
+          return { imuDelayTicks: activePolicy.imuDelayTicks, motorDelaySteps: activePolicy.motorDelaySteps };
+        },
+        // 通用 ONNX 探针（仅 dev）：加载任意模型包，按 fixture 逐拍喂数据，
+        // 与 expected 比对。用来判断外部交付的模型能否接进当前 runtime。
+        probeOnnx: async (spec) => {
+          const session = await ort.InferenceSession.create(spec.modelUrl, { executionProviders: ["wasm"] });
+          const started = performance.now();
+          const fixture = await (await fetch(spec.fixtureUrl)).json();
+          const outputs = [];
+          let maxDiff = 0;
+          const perTick = [];
+          for (let tick = 0; tick < spec.expected.rows; tick += 1) {
+            const feeds = {};
+            for (const tensor of spec.tensors) {
+              const flat = fixture[tensor.key].slice(tick * tensor.width, (tick + 1) * tensor.width);
+              feeds[tensor.name] = new ort.Tensor("float32", Float32Array.from(flat), [1, tensor.width]);
+            }
+            const result = await session.run(feeds);
+            Object.values(feeds).forEach((tensor) => tensor.dispose());
+            const name = session.outputNames[0];
+            const values = Array.from(result[name].data);
+            Object.values(result).forEach((tensor) => tensor.dispose());
+            const expected = fixture[spec.expected.key].slice(tick * spec.expected.width, (tick + 1) * spec.expected.width);
+            // 契约里 expected 是 joint_position_target = offset + scale * raw_action，
+            // 模型输出的是 raw_action，所以比对前要先做一次仿射变换。
+            const scale = spec.expectedTransform?.scale ?? 1;
+            const offset = spec.expectedTransform?.offset ?? null;
+            const diff = Math.max(...expected.map((value, index) => {
+              const raw = values[index] ?? 0;
+              const actual = offset ? offset[index] + scale * raw : raw;
+              return Math.abs(actual - value);
+            }));
+            maxDiff = Math.max(maxDiff, diff);
+            perTick.push(Number(diff.toFixed(6)));
+            if (tick === 0) outputs.push(values.slice(0, 6).map((value) => Number(value.toFixed(4))));
+          }
+          return {
+            inputs: session.inputNames,
+            outputs: session.outputNames,
+            ticks: spec.expected.rows,
+            maxDiff,
+            perTick,
+            firstOutputSample: outputs[0],
+            elapsedMs: Math.round(performance.now() - started),
+          };
+        },
+        // Mini3 Walk 的离线对照自检：用 walk_alignment.json 的参考输入跑一次会话，
+        // 与 expected_actions / expected_target_physical_rad 比对。
+        bridgeWalkSelfTest: async () => {
+          const session = policySession;
+          if (!session) return { ok: false, reason: "no session" };
+          if (activePolicy?.mode !== "bridgeWalk") return { ok: false, reason: `active mode is ${activePolicy?.mode}` };
+          const input = bridgeWalkReferenceInput();
+          const feeds = { [session.inputNames[0]]: new ort.Tensor("float32", input, [1, input.length]) };
+          const output = await session.run(feeds);
+          const actions = Array.from(output[session.outputNames[0]].data);
+          Object.values(feeds).forEach((tensor) => tensor.dispose());
+          Object.values(output).forEach((tensor) => tensor.dispose());
+          const expected = BRIDGE_WALK_REFERENCE.expectedActionsModelOrder;
+          const maxActionDiff = Math.max(...expected.map((value, index) => Math.abs(actions[index] - value)));
+          const simAction = fromBridgeWalkPolicyOrder(actions);
+          const targets = Array.from(simAction).map((value, index) => BRIDGE_WALK_DEFAULT_POSE[index] + BRIDGE_WALK_ACTION_SCALE * value);
+          // 期望值是图纸物理序，targets 是仿真器关节序，先换序再比
+          const maxTargetDiff = Math.max(...BRIDGE_WALK_REFERENCE.expectedTargetPhysicalRad
+            .map((value, physicalIndex) => Math.abs(targets[BRIDGE_WALK_PHYSICAL_TO_SIM[physicalIndex]] - value)));
+          return {
+            ok: maxActionDiff < BRIDGE_WALK_REFERENCE.tolerance * 100 && maxTargetDiff < BRIDGE_WALK_REFERENCE.tolerance * 100,
+            maxActionDiff,
+            maxTargetDiff,
+            inputLength: input.length,
+            actionLength: actions.length,
+          };
         },
         navDiag: () => ({ taskType: activePolicy?.taskType, policyKey: activePolicyKey, kind: terrainState.kind, elements: terrainState.elements.length, hasData: Boolean(data), hasModel: Boolean(model), slots: terrainSlotSet?.size ?? null, busy: selectionBusy }),
         // 机器人当前的屏幕包围盒（CSS 像素），供缩略图取景与调试使用。
@@ -1478,6 +1894,22 @@ initializeMujoco()
           }
           return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
         },
+        // 相机与根连杆的世界位姿：第一人称取位、跟随逻辑调试用。
+        cameraState: () => {
+          const base = rootLinkNode(bodyNodes);
+          return {
+            preset: cameraPreset,
+            position: view.camera.position.toArray().map((value) => Number(value.toFixed(3))),
+            base: base ? {
+              position: base.position.toArray().map((value) => Number(value.toFixed(3))),
+              quaternion: base.quaternion.toArray().map((value) => Number(value.toFixed(3))),
+            } : null,
+            robotBox: (() => {
+              const box = new THREE.Box3().setFromObject(robot);
+              return box.isEmpty() ? null : { min: box.min.toArray().map((v) => Number(v.toFixed(3))), max: box.max.toArray().map((v) => Number(v.toFixed(3))) };
+            })(),
+          };
+        },
         applyTerrain: () => applyTerrain(),
         setTerrain: (kind, elements) => { terrainState.kind = kind; terrainState.elements = elements; },
         ball: () => {
@@ -1489,8 +1921,34 @@ initializeMujoco()
             return null;
           }
         },
+        // 接触情况：初始姿态是否踩穿地面、有几个接触点，靠它量"初始化卡脚"。
+        contacts: () => {
+          if (!data) return null;
+          let deepest = 0;
+          try {
+            for (let index = 0; index < data.ncon; index += 1) {
+              // MjContactVec 是索引容器：优先 get(i)，退回归属数组写法。
+              const contact = typeof data.contact.get === "function" ? data.contact.get(index) : data.contact[index];
+              const distance = contact?.dist ?? 0;
+              if (distance < deepest) deepest = distance;
+            }
+          } catch { /* 绑定版本差异时忽略，只表头数据 */ }
+          return { ncon: data.ncon, deepest, base: Array.from(data.qpos.slice(0, 3)), quat: Array.from(data.qpos.slice(3, 7)), baseVelocity: Array.from(data.qvel.slice(0, 3)), time: data.time };
+        },
         heap: () => ({ js: performance.memory?.usedJSHeapSize ?? null, ncon: data?.ncon ?? 0 }),
-        policyState: () => ({ key: activePolicyKey, mode: activePolicy.mode, input: activePolicy.inputSize, goalInput: activePolicy.goalSize || 0, output: simulation.action.length, base: Array.from(data.qpos.slice(0, 3)), q: jointAddresses.map(a => data.qpos[a.qpos]), command: [...simulation.command], actions: [...simulation.action], firstAction: simulation.actionHistory[0] || [], obs: Array.from(policyRuntime.diagnostics().observation), goal: Array.from(policyRuntime.diagnostics().goal), firstObs: simulation.firstSuperMimicObservation, firstGoal: simulation.firstSuperMimicGoal, obsSize: policyRuntime.diagnostics().observation.length, goalSize: policyRuntime.diagnostics().goal.length, motion: referenceClip?.id || null, frame: simulation.referenceFrame, elapsed: simulation.elapsed, comparison: $("scene").classList.contains("comparison-active"), walkTarget: userControls.walkTarget ? { ...userControls.walkTarget } : null }),
+        // 渲染开销快照：drawcall / 三角形 / 贴图 / 几何体 / 着色器程序
+        renderInfo: () => {
+          const info = view.renderer.info;
+          return {
+            frame: info.render.frame,
+            calls: info.render.calls,
+            triangles: info.render.triangles,
+            geometries: info.memory.geometries,
+            textures: info.memory.textures,
+            programs: info.programs?.length ?? null,
+          };
+        },
+        policyState: () => ({ key: activePolicyKey, quat: Array.from(data.qpos.slice(3, 7)), mode: activePolicy.mode, input: activePolicy.inputSize, goalInput: activePolicy.goalSize || 0, output: simulation.action.length, base: Array.from(data.qpos.slice(0, 3)), q: jointAddresses.map(a => data.qpos[a.qpos]), command: [...simulation.command], actions: [...simulation.action], firstAction: simulation.actionHistory[0] || [], obs: Array.from(policyRuntime.diagnostics().observation), goal: Array.from(policyRuntime.diagnostics().goal), firstObs: simulation.firstSuperMimicObservation, firstGoal: simulation.firstSuperMimicGoal, obsSize: policyRuntime.diagnostics().observation.length, goalSize: policyRuntime.diagnostics().goal.length, motion: referenceClip?.id || null, frame: simulation.referenceFrame, elapsed: simulation.elapsed, comparison: $("scene").classList.contains("comparison-active"), walkTarget: userControls.walkTarget ? { ...userControls.walkTarget } : null }),
       };
     }
     setBootStage("[完成] 场景已就绪");
@@ -1524,14 +1982,14 @@ simulationLifecycle.installVisibilityHandler();
 
 // 引导走完后给一次"以后去哪儿找"的提示；跳过时不打扰。
 document.addEventListener("onboarding:finish", () => {
-  setNotice("引导已完成；以后可在「工具 → 查看操作引导」里重新查看。");
+  setNotice("引导看完了。想再翻一遍，点顶栏「操作说明」。");
 });
 
 function syncFullscreenButtons() {
   const active = Boolean(document.fullscreenElement);
-  $("fullscreen").hidden = active;
-  $("exitFullscreen").hidden = !active;
-  // HUD 里的全屏按钮是同一个开关：图标/提示随状态切换，再点一次即退出。 const hudFullscreen = $("hudFullscreen");
+  // 工具菜单已删除，全屏只剩右上角那个图标，不再有隐藏/显示菜单项。
+  // HUD 里的全屏按钮是同一个开关：图标/提示随状态切换，再点一次即退出。
+  const hudFullscreen = $("hudFullscreen");
   const label = active ? "退出全屏" : "全屏显示";
   hudFullscreen.title = label;
   hudFullscreen.setAttribute("aria-label", label);
@@ -1541,9 +1999,4 @@ function syncFullscreenButtons() {
 
 document.addEventListener("fullscreenchange", syncFullscreenButtons);
 syncFullscreenButtons();
-$("fullscreen").onclick = () => { void requestSimulatorFullscreen(); };
-$("exitFullscreen").onclick = () => document.exitFullscreen?.();
-// 工具菜单里的动作点完即收起，避免菜单挡住场景。
-for (const item of document.querySelectorAll("#toolsMenu button")) {
-  item.addEventListener("click", () => { $("topTools").open = false; });
-}
+// 全屏只剩右上角那个 ⛶ 图标（#hudFullscreen），工具菜单已删除。

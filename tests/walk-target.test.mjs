@@ -24,7 +24,16 @@ test("侧向目标优先产生转向指令", () => {
 });
 
 test("目标进入停止半径时速度归零", () => {
-  assert.deepEqual(commandTo(0.1, 0), { arrived: true, distance: 0.1, vx: 0, vy: 0, yaw: 0 });
+  assert.deepEqual(commandTo(0.05, 0), { arrived: true, distance: 0.05, vx: 0, vy: 0, yaw: 0 });
+});
+
+test("接近目标时按距离减速，0.6 m 外才是全速", () => {
+  const near = commandTo(0.3, 0);
+  const far = commandTo(0.9, 0);
+  assert.ok(near.vx > 0 && near.vx < far.vx, `${near.vx} 应小于 ${far.vx}`);
+  assert.equal(far.vx, 0.8);
+  // 到点半径外一点点也要给一个蠕动速度，而不是零
+  assert.ok(commandTo(0.1, 0).vx > 0);
 });
 
 test("角度差跨越负 π 边界时取最短转向", () => {
