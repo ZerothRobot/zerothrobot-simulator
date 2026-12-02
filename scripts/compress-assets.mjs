@@ -49,12 +49,24 @@ async function meshTasks(directory) {
   return tasks;
 }
 
+async function policyTasks(directory) {
+  const tasks = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) tasks.push(...await policyTasks(path));
+    // 策略图统一预压缩：大模型（30 MB 级）gzip 只能省 7%，但仍是净收益，
+    // 且 fetchBinary 会优先取 .gz；小模型压缩率更高。
+    else if (/\.onnx$/i.test(entry.name)) tasks.push([path, `${path}.gz`]);
+  }
+  return tasks;
+}
+
 const tasks = await meshTasks(join(root, "public/robot"));
+tasks.push(...await policyTasks(join(root, "public/policies")));
 
 tasks.push(
   [join(root, "node_modules/@mujoco/mujoco/mujoco.wasm"), join(root, "public/wasm/mujoco.wasm.gz")],
   [join(root, "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm"), join(root, "public/wasm/ort-wasm-simd-threaded.wasm.gz")],
-  [join(root, "public/policies/origo/tracking/origo-supermimic.onnx"), join(root, "public/policies/origo/tracking/origo-supermimic.onnx.gz")],
 );
 
 let changed = 0;

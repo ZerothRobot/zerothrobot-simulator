@@ -8,6 +8,7 @@ node_modules/
 
 # locally generated compressed assets
 /public/robot/**/*.gz
+/public/robot/**/meshes.bin
 /public/policies/**/*.gz
 /public/wasm/
 

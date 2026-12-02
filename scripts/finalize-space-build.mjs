@@ -8,11 +8,12 @@
  *    node scripts/finalize-space-build.mjs
  */
 
-import { copyFile, mkdir, readFile, readdir, rename, rm, stat, unlink } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { policies, robots } from "../src/simulator/config.js";
+import { stripVisualMeshes } from "../src/simulator/physics-xml.js";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const output = join(root, "dist-space");
@@ -47,11 +48,14 @@ async function copyRobotAssets(robot) {
   const sceneFile = await readFile(join(publicRoot, ...scenePath.split("/")), "utf8");
   await copyPublicResource(scenePath);
 
-  const meshDirectory = sceneFile.match(/<compiler\b[^>]*\bmeshdir="([^"]+)"/)?.[1] || "";
   const sceneDirectory = posix.dirname(scenePath);
-  for (const [, meshFile] of sceneFile.matchAll(/<mesh\b[^>]*\bfile="([^"]+)"/g)) {
-    const meshPath = posix.join(sceneDirectory, meshDirectory === "." ? "" : meshDirectory, meshFile);
-    await copyPreferredAsset(meshPath);
+  // 渲染网格：单个索引化网格包。
+  await copyPreferredAsset(posix.join(sceneDirectory, "meshes.bin"));
+  // 物理网格：仅碰撞 geom 仍引用的 STL，其余纯视觉网格不进入产物。
+  const meshDirectory = sceneFile.match(/<compiler\b[^>]*\bmeshdir="([^"]+)"/)?.[1] || "";
+  const prefix = meshDirectory === "." ? "" : meshDirectory;
+  for (const file of stripVisualMeshes(sceneFile).physicsMeshFiles) {
+    await copyPreferredAsset(posix.join(sceneDirectory, prefix, file));
   }
 }
 
@@ -76,5 +80,33 @@ const referencedBrandAssets = new Set([
   ...[...sourceHtml.matchAll(/(?:src|href)="\.\.\/(brand\/[^"?#]+|favicon\.svg)"/g)].map((match) => match[1]),
 ]);
 for (const asset of referencedBrandAssets) await copyPublicResource(asset);
+
+// Space 把 simulator/index.html 提到根目录后，指向站点根的原相对路径要改成根绝对路径，
+// 否则 favicon、品牌图与返回站点的链接在 Space 上全部 404。
+const entryHtml = await readFile(rootEntry, "utf8");
+const rewritten = entryHtml.replaceAll('"../', '"/');
+if (rewritten !== entryHtml) await writeFile(rootEntry, rewritten);
+
+// Hugging Face Space 需要 README 的 YAML 头声明 SDK，否则会按默认（非 static）加载。
+const spaceReadme = [
+  "---",
+  "title: ZerothRobot Simulator",
+  "emoji: 🤖",
+  "colorFrom: blue",
+  "colorTo: indigo",
+  "sdk: static",
+  "app_file: index.html",
+  "pinned: false",
+  "short_description: 浏览器内运行 Zeroth 机器人策略仿真",
+  "---",
+  "",
+  "# ZerothRobot Simulator",
+  "",
+  "浏览器内运行 Zeroth 机器人仿真的静态站点：MuJoCo WASM 物理 + ONNX Runtime Web 策略推理 + Three.js 渲染。",
+  "",
+  "由 `origo-web` 的 `npm run build:space` 生成，请勿手动编辑。",
+  "",
+].join("\n");
+await writeFile(join(output, "README.md"), spaceReadme);
 
 console.log(`[build] finalized Simulator-only Space output at ${output}`);

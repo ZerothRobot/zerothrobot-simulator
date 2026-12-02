@@ -73,11 +73,13 @@ export function createOnboarding() {
     panel.querySelector("#guideNext").innerHTML = current === STEPS.length - 1 ? "完成 <span aria-hidden=\"true\">✓</span>" : "下一步 <span aria-hidden=\"true\">→</span>";
   };
 
-  const close = (completed = true) => {
+  const close = (completed = true, { skipped = false } = {}) => {
     panel.hidden = true;
     scene?.classList.remove("onboarding-open");
     clearTarget();
     if (completed) saveCompletion();
+    // 正常走完（而不是跳过）时，告诉用户以后从哪里再看一次。
+    if (completed && !skipped) document.dispatchEvent(new CustomEvent("onboarding:finish"));
     previousFocus?.focus?.();
     previousFocus = null;
   };
@@ -93,8 +95,8 @@ export function createOnboarding() {
     return true;
   };
 
-  panel.querySelector("#guideClose").addEventListener("click", () => close());
-  panel.querySelector("#guideSkip").addEventListener("click", () => close());
+  panel.querySelector("#guideClose").addEventListener("click", () => close(true, { skipped: true }));
+  panel.querySelector("#guideSkip").addEventListener("click", () => close(true, { skipped: true }));
   panel.querySelector("#guidePrevious").addEventListener("click", () => {
     if (current > 0) { current -= 1; render(); }
   });

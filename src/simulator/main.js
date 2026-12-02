@@ -3,7 +3,7 @@ import * as ort from "onnxruntime-web/wasm";
 import ortMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.mjs?url";
 import * as THREE from "three";
 
-import { createWasmUrl, fetchBinary } from "../shared/binary.js";
+import { createModuleUrl, createWasmUrl, fetchBinary } from "../shared/binary.js";
 import { vector } from "../shared/mjcf.js";
 import { createScene } from "./scene.js";
 import { createSimulationLifecycle } from "./simulation-lifecycle.js";
@@ -250,13 +250,78 @@ const userControls = createUserControls({
 });
 let robotDrag = null;
 
+// 启动阶段只取 MuJoCo：物理模型与渲染网格是"能看见机器人"的前提。
+// ORT 与策略推迟到场景出现之后，让用户先看到机器人、先能转视角，
+// 而不是盯着进度条等两份 WASM 一起落地。
 async function initializeMujoco() {
-  const [mujocoUrl, ortUrl] = await Promise.all([
-    createWasmUrl(publicAsset("wasm/mujoco.wasm"), updateBootProgress),
-    createWasmUrl(publicAsset("wasm/ort-wasm-simd-threaded.wasm"), updateBootProgress),
-  ]);
-  ort.env.wasm.wasmPaths = { mjs: ortMjsUrl, wasm: ortUrl };
+  const mujocoUrl = await createWasmUrl(publicAsset("wasm/mujoco.wasm"), updateBootProgress);
   mujoco = await loadMujoco({ locateFile: (file) => (file === "mujoco.wasm" ? mujocoUrl : file) });
+}
+
+let ortRuntimePromise = null;
+function loadOrtRuntime() {
+  if (ortRuntimePromise) return ortRuntimePromise;
+  ortRuntimePromise = (async () => {
+    setStatus("正在准备策略运行时…");
+    const ortUrl = await createWasmUrl(publicAsset("wasm/ort-wasm-simd-threaded.wasm"));
+    ort.env.wasm.wasmPaths = { mjs: await createModuleUrl(ortMjsUrl), wasm: ortUrl };
+    setStatus("策略运行时已就绪");
+  })();
+  ortRuntimePromise.catch(() => { ortRuntimePromise = null; });
+  return ortRuntimePromise;
+}
+
+// 场景阶段的占位策略：只有姿态与增益，没有推理。
+// 让 reset()、telemetry、地形编辑这些共用代码在没有策略时也能正常工作。
+function holdProfile(robotKey) {
+  const base = policies[robots[robotKey].defaultPolicy];
+  return {
+    mode: "hold",
+    taskLabel: "待机",
+    name: "保持姿态",
+    note: "场景已就绪，策略仍在后台加载。",
+    defaultPose: base.defaultPose,
+    actionScale: new Array(base.defaultPose.length).fill(0),
+    kp: base.kp,
+    kd: base.kd,
+    effort: base.effort,
+    inputSize: 0,
+    goalSize: 0,
+  };
+}
+
+// 只加载机器人与场景（不含策略），这是"场景可见"里程碑的最短路径。
+async function loadRobotOnly(robotKey) {
+  const config = robots[robotKey];
+  const robotAsset = await robotPackage(robotKey, (progress) => updateBootProgress(progress));
+  setBootStage("$ 正在构建物理模型与渲染网格");
+  const visual = buildRobot(robotAsset);
+  const vfs = new mujoco.MjVFS();
+  for (const mesh of robotAsset.meshes) vfs.addBuffer(mesh.file, new Uint8Array(mesh.bytes));
+  createMujocoModel(terrainXml(robotAsset.physicsXml), terrainBoxes().length, vfs, config);
+  robotVfs?.delete?.();
+  robotVfs = vfs;
+  baseSceneXml = robotAsset.physicsXml;
+  disposeRobot(robot);
+  robot.add(visual.group);
+  bodyNodes.clear();
+  visual.nodes.forEach((node, name) => bodyNodes.set(name, node));
+  activeRobotKey = robotKey;
+  activePolicy = holdProfile(robotKey);
+  policySession = null;
+  simulation.action = new Float32Array(config.jointNames.length);
+  view.camera.position.fromArray(config.camera);
+  view.orbit.target.set(0, 0, config.target);
+  setComparisonMode(false);
+  $("policy").title = "策略正在后台加载…";
+  reset();
+  cameraFollowVerticalOffset = view.orbit.target.z - bodyNodes.get("base_link").position.z;
+  renderTerrain();
+  // 首次加载不经过 loadSelection，下拉框要在这里同步，否则会显示成别的机器人。
+  $("robotModel").value = robotKey;
+  $("robotModel").title = config.name;
+  populatePolicies(robotKey, activePolicyKey);
+  $("trackerViewport").setAttribute("aria-label", `${config.name} MuJoCo 策略仿真画面`);
 }
 
 function createMujocoModel(xml, terrainCount, vfs = robotVfs, config = robots[activeRobotKey]) {
@@ -447,24 +512,26 @@ function populatePolicies(robotKey, selected) {
     .map(([key, policy]) => new Option(`${policy.taskLabel} · ${policy.name}`, key, false, key === selected)));
 }
 
-async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolicy) {
+async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolicy, { quiet = false } = {}) {
   if (selectionBusy) return;
   setSelectionBusy(true);
-  showSelectionProgress(`正在切换至 ${robots[robotKey].name}`);
+  if (!quiet) showSelectionProgress(`正在切换至 ${robots[robotKey].name}`);
   await stopSimulation();
   const nextPolicy = policies[policyKey];
   let session, visual, vfs, robotAsset;
   try {
     if (!nextPolicy || nextPolicy.robot !== robotKey) throw new Error("机器人与策略不匹配");
     if (!model) setBootStage(`$ 正在加载 ${robots[robotKey].name} 与策略资源`);
-    setSelectionProgressStage("正在并行获取机器人与策略资源");
+    if (!quiet) setSelectionProgressStage("正在并行获取机器人与策略资源");
     setStatus(`正在加载 ${robots[robotKey].name}…`);
     const changeRobot = !model || robotKey !== activeRobotKey;
     const cachedSession = policySessionCache.get(policyKey);
     const robotTask = changeRobot ? robotPackage(robotKey, (progress, file) => updateSelectionDownload(`robot:${robotKey}:${file}`, progress)) : Promise.resolve(null);
+    // 策略权重与 ORT 的 WASM 互不依赖，并行取；只在建会话前才需要两者都到齐。
+    const bytesTask = cachedSession ? null : fetchBinary(publicAsset(nextPolicy.file), (progress) => updateSelectionDownload(`policy:${policyKey}`, progress));
     const sessionTask = cachedSession || (async () => {
-      const modelBytes = new Uint8Array(await fetchBinary(publicAsset(nextPolicy.file), (progress) => updateSelectionDownload(`policy:${policyKey}`, progress)));
-      return ort.InferenceSession.create(modelBytes, { executionProviders: ["wasm"] });
+      const [modelBytes] = await Promise.all([bytesTask, loadOrtRuntime()]);
+      return ort.InferenceSession.create(new Uint8Array(modelBytes), { executionProviders: ["wasm"] });
     })();
     if (!policySessionCache.has(policyKey)) {
       policySessionCache.set(policyKey, sessionTask);
@@ -501,9 +568,10 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
       visual = buildRobot(robotAsset);
       vfs = new mujoco.MjVFS();
       for (const mesh of robotAsset.meshes) vfs.addBuffer(mesh.file, new Uint8Array(mesh.bytes));
-      createMujocoModel(terrainXml(robotAsset.xml), terrainBoxes().length, vfs, robots[robotKey]);
+      // 交给 MuJoCo 的是剔除纯视觉网格后的 MJCF；渲染网格走 meshes.bin。
+      createMujocoModel(terrainXml(robotAsset.physicsXml), terrainBoxes().length, vfs, robots[robotKey]);
       robotVfs?.delete?.(); robotVfs = vfs; vfs = null;
-      baseSceneXml = robotAsset.xml;
+      baseSceneXml = robotAsset.physicsXml;
       disposeRobot(robot);
       robot.add(visual.group);
       bodyNodes.clear();
@@ -534,10 +602,10 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
     cameraFollowVerticalOffset = view.orbit.target.z - bodyNodes.get("base_link").position.z;
     renderTerrain(); telemetry.drawActionChart();
     setStatus("浏览器物理引擎已就绪", "ready");
-    finishSelectionProgress();
+    if (!quiet) finishSelectionProgress();
   } catch (error) {
     if (session && !policySessionCache.has(policyKey)) await session.release();
-    hideSelectionProgress();
+    if (!quiet) hideSelectionProgress();
     if (visual) disposeRobot(visual.group);
     vfs?.delete?.();
     setStatus(`加载失败：${error.message || error}`, "error");
@@ -924,17 +992,21 @@ userControls.install();
 terrainEditor.install();
 for (const id of ["cmdPanel", "monitorPanel", "terrainPanel"]) installDraggablePanel(id);
 
-setBootStage("$ 正在获取 MuJoCo 与 ONNX Runtime WASM");
+setBootStage("$ 正在获取 MuJoCo 物理引擎");
 $("robotModel").disabled = $("policy").disabled = true;
 initializeMujoco()
   .then(() => {
-    setBootStage("$ 正在初始化物理引擎；随后加载机器人与策略");
-    return loadSelection(activeRobotKey, activePolicyKey);
+    setBootStage(`$ 正在加载 ${robots[activeRobotKey].name}`);
+    return loadRobotOnly(activeRobotKey);
   })
   .then(() => {
+    // 场景里程碑：机器人已经站在场地里，可以转视角、编辑地形、拖拽推动它。
+    // 策略与 ORT 仍在后台下载，开始按钮待它们就绪后才会点亮。
     $("cmdToggle").disabled = false;
     $("monitorToggle").disabled = false;
     $("terrainToggle").disabled = false;
+    $("reset").disabled = false;
+    $("robotModel").disabled = false;
     installRobotDrag();
     if (import.meta.env.DEV) {
       window.__simulatorDebug = {
@@ -953,6 +1025,15 @@ initializeMujoco()
     $("bootPercent").textContent = "100%";
     requestAnimationFrame(renderFrame);
     requestAnimationFrame(revealScene);
+    // 场景已可见；策略继续在后台加载，期间不弹"切换"遮罩。
+    $("start").disabled = true;
+    $("start").title = "策略仍在加载，稍候即可开始";
+    setStatus("场景已就绪 · 策略正在后台加载");
+    return loadSelection(activeRobotKey, activePolicyKey, { quiet: true });
+  })
+  .then(() => {
+    $("start").title = "";
+    setStatus("浏览器物理引擎已就绪", "ready");
   })
   .catch((error) => {
     setNotice(error.message || String(error), true);
@@ -960,6 +1041,11 @@ initializeMujoco()
   });
 
 simulationLifecycle.installVisibilityHandler();
+
+// 引导走完后给一次"以后去哪儿找"的提示；跳过时不打扰。
+document.addEventListener("onboarding:finish", () => {
+  setNotice("引导已完成；以后可在「工具 → 查看操作引导」里重新查看。");
+});
 
 function syncFullscreenButtons() {
   const active = Boolean(document.fullscreenElement);

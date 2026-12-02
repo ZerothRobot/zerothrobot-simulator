@@ -1,0 +1,28 @@
+{
+  "dtype": "float32-le",
+  "encoding": "base64",
+  "contract": "robot-policy-onnx",
+  "package": "supermimic-cuboi-mini3-seed0",
+  "policy_sha256": "557a8843c460e616d3c819560e2613d0d5a72a85d031cdaf1a42da3a5f52dcbc",
+  "contract_sha256": "7bc355997703e15b373e46ad34ea95f5c1c22583861772e24fb45ec624c168df",
+  "cases": [
+    {
+      "id": "boundary22",
+      "ticks": 22,
+      "file": "boundary22.json",
+      "bytes": 145170
+    },
+    {
+      "id": "reset20",
+      "ticks": 20,
+      "file": "reset20.json",
+      "bytes": 132035
+    },
+    {
+      "id": "turning22",
+      "ticks": 22,
+      "file": "turning22.json",
+      "bytes": 145169
+    }
+  ]
+}

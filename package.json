@@ -11,7 +11,7 @@
     "build:space": "vite build --config vite.space.config.js && node scripts/finalize-space-build.mjs",
     "prebuild:space": "npm run assets:compress",
     "preview": "vite preview",
-    "assets:compress": "node scripts/compress-assets.mjs",
+    "assets:compress": "node scripts/pack-meshes.mjs && node scripts/compress-assets.mjs",
     "test": "node --test tests/*.test.mjs",
     "pretest": "npm run assets:compress",
     "test:simulator": "node --test tests/simulator-assets.test.mjs",

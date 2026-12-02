@@ -1,0 +1,44 @@
+{
+  "robot": "bridge",
+  "task_type": "tracking",
+  "source_file": "public/policies/bridge/tracking/bridge-cuboi.onnx",
+  "source_sha256": "557a8843c460e616d3c819560e2613d0d5a72a85d031cdaf1a42da3a5f52dcbc",
+  "quantization": {
+    "scheme": "int8-dynamic",
+    "weights": "int8 per-channel",
+    "activations": "dynamic int8",
+    "tool": "onnxruntime.quantization.quantize_dynamic",
+    "ops": ["MatMulInteger", "DynamicQuantizeLinear"]
+  },
+  "input": {
+    "name": "obs_hist",
+    "shape": [1, 690]
+  },
+  "goal": {
+    "name": "goal",
+    "shape": [1, 520]
+  },
+  "output": {
+    "name": "raw_action",
+    "shape": [1, 21]
+  },
+  "observation_frame": 69,
+  "observation_history": 10,
+  "goal_frame": 52,
+  "goal_frames": 10,
+  "joint_count": 21,
+  "sha256": "6b04ba3cf0f8f660a0c1121b020b042ce92b5103973efce4820556cbf9aa139b",
+  "size_bytes": 8159463,
+  "measured": {
+    "golden_joint_target_abs_max_rad": 1.69e-2,
+    "contract_tolerance_ratio": 1127,
+    "closedloop": {
+      "scenario": "静态参考 · 6 s · MuJoCo WASM",
+      "stands": true,
+      "height_delta_vs_fp32_mm": 0.29
+    },
+    "latency_ms_median": 0.81,
+    "rss_delta_mb": 71
+  },
+  "note": "仅供浏览器演示与性能对比使用。契约 golden 对拍仍以 fp32 的 bridge-cuboi.onnx 为准；本文件不参与契约验证。"
+}

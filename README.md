@@ -64,8 +64,10 @@ npm run dev
 - 首页使用 Origo MJCF `public/robot/origo/origo.xml` 与 STL 网格构建三维模型，支持拖动旋转、右键平移和命中模型后的滚轮缩放。
 - 首页查看器在页面隐藏或离开视口时暂停渲染，指针命中检测按 40 ms 节流；模型数据在语言切换后复用。
 - Simulator 使用独立的 MuJoCo WASM、Three.js、ONNX Runtime、按机器人分目录的 MJCF、STL 与 ONNX 策略资源，保持独立的相机与仿真状态。
-- M1-EDU、Bridge 模型由 `scripts/prepare-m1-edu-assets.py` 从 `mini1.urdf` 转换，部署场景位于 `public/robot/m1_edu/`，速度策略及维度摘要位于 `public/policies/m1_edu/velocity/`。
-- Simulator 支持先选择机器人、再选择策略；当前可运行机器人包括 M1-EDU、Bridge 与 Origo。M1-EDU、Bridge 使用 18 自由度速度策略，Origo 支持 AMP 行走与 SuperMimic 全身动作跟踪；SuperMimic 页面提供行走、舞蹈、跳跃、跌倒起身四段重定向样例，并以“重定向数据”和“机器人 Tracker”两个同步视图对照。
+- 渲染网格不逐件下载 STL：`scripts/pack-meshes.mjs` 把 MJCF 引用的网格打包成单个索引化 `meshes.bin`（顶点表 + 索引表，丢法线，坐标仍是原 float32），浏览器端由 `flatShading` 重算面法线。交给 MuJoCo 的 MJCF 会剔除纯视觉 geom（`src/simulator/physics-xml.js`），因此物理只保留仍被碰撞 geom 引用的 STL。三款机器人网格传输体积下降 50%~60%，且已验证质量与惯量完全不变；设计与数据见 `docs/simulator-mesh-pack-design.md`。
+- M1-EDU 模型由 `scripts/prepare-m1-edu-assets.py` 从 `mini1.urdf` 转换，部署场景位于 `public/robot/m1_edu/`，速度策略及维度摘要位于 `public/policies/m1_edu/velocity/`；Bridge（Mini3 v0.3.1）使用 `public/robot/bridge/bridge.xml` 与 21 关节网格，Cuboi 策略及维度摘要位于 `public/policies/bridge/tracking/`。
+- Simulator 支持先选择机器人、再选择策略；当前可运行机器人包括 M1-EDU、Bridge 与 Origo。M1-EDU 使用 18 自由度速度策略；Bridge 使用 21 自由度 Cuboi 全身动作跟踪策略，观测为 10 帧 × 69 维、参考目标为 10 帧 × 52 维；Origo 支持 AMP 行走与 SuperMimic 全身动作跟踪；SuperMimic 页面提供行走、舞蹈、跳跃、跌倒起身四段重定向样例，并以“重定向数据”和“机器人 Tracker”两个同步视图对照。
+- Bridge 策略按 `zeroth-robot-contracts` 的 Robot Policy ONNX 契约接入，契约包为 `supermimic-cuboi-mini3-seed0`（contract 1.0）。`tests/mini3-contract.test.mjs` 使用包内 golden 向量校验观测装配、重置语义与 `default_position + 0.25 × raw_action` 输出；向量由 `scripts/export-mini3-fixtures.py` 导出，约定与边界见 `docs/simulator-mini3-contract-adaptation.md`。
 - SuperMimic 浏览器策略由 `origo-supermimic/logs/origo_main/ckpt_012000.pt` 导出；样例来自 `origo-supermimic/results/origo_traj_12000.npz`，每段包含约 12 秒、50 Hz 的根位姿和 21 关节轨迹。源仓库将 LAFAN1 数据许可标注为 CC BY-NC-ND 4.0。
 - Simulator 的策略与物理计算由独立定时调度器驱动：Origo 每 20 ms 推理一次，每次执行 4 个 5 ms 物理步；截止时间按单调时钟和整数步编号计算，延迟后保留待执行步。`requestAnimationFrame` 仅负责画面显示；手柄采样与目标行走指令按策略周期更新。页面隐藏时暂停，恢复及重置时重新计时；各客户端独立运行，不提供跨端状态同步。
 - Simulator 单线程加载 ONNX Runtime，不要求 cross-origin isolation 响应头；浏览器需要 WebGL、WebAssembly 与 `DecompressionStream`。
@@ -75,8 +77,8 @@ npm run dev
 `npm run assets:compress` 为 `public/robot/<robot>/*.{STL,obj}`、`public/policies/<robot>/<task>/*.onnx` 与 MuJoCo、ONNX Runtime WASM 生成同名 `.gz` 文件：
 
 - 网格由 `src/shared/binary.js` 下载后在浏览器内解压；`fetchBinary` 在压缩文件不可用时回退到原始文件。
-- WASM 解压后通过 Blob URL 交给 MuJoCo 与 ONNX Runtime；`scripts/prune-build.mjs` 在构建后删除原始 WASM 与未压缩 SuperMimic 策略，避免重复分发。
-- `.gz` 文件位于 `.gitignore`，由 `predev`、`prebuild` 与 `pretest` 自动生成。独立轨迹包 `public/motions/origo/tracking/origo-supermimic-samples.json.gz` 已按 50 Hz 数据打包。
+- WASM 解压后通过 Blob URL 交给 MuJoCo 与 ONNX Runtime；`scripts/prune-build.mjs` 在构建后删除原始 WASM、未压缩网格包与未压缩 SuperMimic 策略，避免重复分发。
+- `.gz` 文件与 `meshes.bin` 位于 `.gitignore`，由 `predev`、`prebuild` 与 `pretest` 自动生成。独立轨迹包 `public/motions/origo/tracking/origo-supermimic-samples.json.gz` 已按 50 Hz 数据打包。
 
 ## 语言与可访问性
 

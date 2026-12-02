@@ -2,15 +2,19 @@
 /**
  * 内容：
  *    加载机器人 MJCF 与网格，构建 Three.js 节点树并释放几何与材质。
- *    网格请求经过预压缩资源，失败时回退到原始 STL/OBJ 文件。
+ *
+ * 网格来源：
+ *    渲染网格来自单个索引化网格包 `meshes.bin`（由 scripts/pack-meshes.mjs 生成）；
+ *    物理只用那些仍被碰撞 geom 引用的 STL，通过 MjVFS 交给 MuJoCo。
+ *    两者分离后，渲染不再需要下载逐件 STL，MJCF 也不再为纯视觉网格读取文件。
  */
 
 import * as THREE from "three";
-import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
-import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 
 import { fetchBinary } from "../shared/binary.js";
 import { applyTransform, assetUrl, attribute, vector } from "../shared/mjcf.js";
+import { parseMeshPack } from "./mesh-pack.js";
+import { stripVisualMeshes } from "./physics-xml.js";
 import { robots } from "./config.js";
 
 const robotCache = new Map();
@@ -35,16 +39,20 @@ export async function robotPackage(key, onProgress) {
       }
       const directory = scenePath.slice(0, scenePath.lastIndexOf("/") + 1);
       const meshDir = document.querySelector("compiler")?.getAttribute("meshdir") || "";
-      const meshes = await Promise.all([...document.querySelectorAll("asset > mesh")].map(async (element) => {
-        const file = [meshDir === "." ? "" : meshDir, attribute(element, "file")].filter(Boolean).join("/");
-        return {
-          name: attribute(element, "name", file.split("/").pop().replace(/\.[^.]+$/, "")),
-          file,
-          scale: vector(attribute(element, "scale"), 3, [1, 1, 1]),
-          bytes: await fetchBinary(assetUrl(directory + file), (progress) => onProgress?.(progress, file)),
-        };
-      }));
-      return { xml, document, meshes };
+      const meshPrefix = meshDir === "." || !meshDir ? "" : `${meshDir}/`;
+      const physics = stripVisualMeshes(xml);
+
+      // 渲染网格：一个索引化二进制包（顶点无损、无冗余法线）。
+      const renderBytes = await fetchBinary(assetUrl(`${directory}meshes.bin`), (progress) => onProgress?.(progress, "meshes.bin"));
+      const render = parseMeshPack(renderBytes);
+
+      // 物理网格：仅碰撞 geom 仍引用的 STL。
+      const meshes = await Promise.all(physics.physicsMeshFiles.map(async (file) => ({
+        file,
+        bytes: await fetchBinary(assetUrl(directory + meshPrefix + file), (progress) => onProgress?.(progress, file)),
+      })));
+
+      return { xml, document, render, meshes, physicsXml: physics.xml };
     })();
     robotCache.set(key, task);
     task.catch(() => robotCache.delete(key));
@@ -63,12 +71,14 @@ export function disposeRobot(group) {
 
 export function buildRobot(asset) {
   if (!asset.renderMeshes) {
-    asset.renderMeshes = new Map(asset.meshes.map(({ name, file, bytes, scale }) => {
-      const object = /\.stl$/i.test(file) ? new THREE.Mesh(new STLLoader().parse(bytes))
-        : new OBJLoader().parse(new TextDecoder().decode(bytes));
-      object.scale.fromArray(scale);
-      return [name, object];
-    }));
+    asset.renderMeshes = new Map();
+    for (const [name, { positions, indices }] of asset.render) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+      geometry.computeBoundingSphere();
+      asset.renderMeshes.set(name, new THREE.Mesh(geometry));
+    }
   }
   const meshes = asset.renderMeshes;
   const document = asset.document || (asset.document = new DOMParser().parseFromString(asset.xml, "text/xml"));
@@ -97,6 +107,8 @@ export function buildRobot(asset) {
           color: rgba ? new THREE.Color(rgba[0], rgba[1], rgba[2]) : materialColors[attribute(geom, "material")] ?? 0xb8c0c8,
           roughness: .62,
           metalness: .12,
+          // 网格包不含法线；用屏幕空间导数重算面法线，保持与 STL 逐面法线一致的外观。
+          flatShading: true,
         });
         child.castShadow = true;
       });

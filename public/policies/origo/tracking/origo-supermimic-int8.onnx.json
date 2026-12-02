@@ -1,0 +1,42 @@
+{
+  "robot": "origo",
+  "task_type": "tracking",
+  "source_file": "public/policies/origo/tracking/origo-supermimic.onnx",
+  "source_sha256": "f117d0961e259266904fce082aedcf3fc596327c81ffa1145ef65412d427f3ee",
+  "quantization": {
+    "scheme": "int8-dynamic",
+    "weights": "int8 per-channel",
+    "activations": "dynamic int8",
+    "tool": "onnxruntime.quantization.quantize_dynamic",
+    "ops": ["MatMulInteger", "DynamicQuantizeLinear"]
+  },
+  "input": {
+    "name": "obs_hist",
+    "shape": [1, 10, 75]
+  },
+  "goal": {
+    "name": "goal",
+    "shape": [1, 570]
+  },
+  "output": {
+    "name": "actions",
+    "shape": [1, 21]
+  },
+  "observation_frame": 75,
+  "observation_history": 10,
+  "goal_frame": 57,
+  "goal_frames": 10,
+  "joint_count": 21,
+  "sha256": "1cb5099fc21e5c8a1b7e22af9ce21801bdd13422a744d2220b58473200649829",
+  "size_bytes": 8382650,
+  "measured": {
+    "reference": "origo-supermimic-samples 真实动作 160 tick，逐点对比 fp32 输出",
+    "action_abs_max": 2.7316e-1,
+    "action_rms": 4.4701e-2,
+    "joint_target_deg_max": 3.913,
+    "joint_target_deg_rms": 0.64,
+    "latency_ms_median": 1.018,
+    "rss_delta_mb": 72.7
+  },
+  "note": "仅供浏览器演示与性能对比使用。峰值关节误差约 3.9°（Mini3 的 int8 是 0.97°），如动作观感偏差明显，可切回 fp32 或 fp16。契约/数值验证仍以 fp32 的 origo-supermimic.onnx 为准。"
+}

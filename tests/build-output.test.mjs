@@ -29,7 +29,8 @@ test("构建产物包含首页、文档页与 Simulator", options, () => {
   assert.match(read("website.html"), /favicon\.svg/);
   assert.match(read("docs.html"), /noindex/);
   assert.equal(existsSync(new URL("policies/origo/tracking/origo-supermimic.onnx", dist)), false);
-  assert.equal(existsSync(new URL("policies/origo/tracking/origo-supermimic.onnx.gz", dist)), true);
+  assert.equal(existsSync(new URL("policies/origo/tracking/origo-supermimic-int8.onnx", dist)), false);
+  assert.equal(existsSync(new URL("policies/origo/tracking/origo-supermimic-int8.onnx.gz", dist)), true);
   assert.equal(existsSync(new URL("motions/origo/tracking/origo-supermimic-samples.json.gz", dist)), true);
 });
 

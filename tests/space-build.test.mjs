@@ -25,11 +25,14 @@ test("Space 产物以 Simulator 为唯一页面入口", options, () => {
   assert.equal(exists("robot/origo/origo.xml"), true);
   assert.equal(exists("robot/m1_edu/m1_edu.xml"), true);
   assert.equal(exists("robot/bridge/bridge.xml"), true);
-  assert.equal(exists("policies/bridge/tracking/bridge-cuboi.onnx"), true);
-  assert.equal(exists("policies/m1_edu/velocity/m1-edu-18dof.onnx"), true);
-  assert.equal(exists("policies/origo/velocity/origo-amp.onnx"), true);
+  assert.equal(exists("policies/bridge/tracking/bridge-cuboi-int8.onnx.gz"), true);
+  assert.equal(exists("policies/bridge/tracking/bridge-cuboi.onnx"), false);
+  assert.equal(exists("policies/m1_edu/velocity/m1-edu-18dof.onnx"), false);
+  assert.equal(exists("policies/m1_edu/velocity/m1-edu-18dof.onnx.gz"), true);
+  assert.equal(exists("policies/origo/velocity/origo-amp.onnx"), false);
+  assert.equal(exists("policies/origo/velocity/origo-amp.onnx.gz"), true);
   assert.equal(exists("policies/origo/tracking/origo-supermimic.onnx"), false);
-  assert.equal(exists("policies/origo/tracking/origo-supermimic.onnx.gz"), true);
+  assert.equal(exists("policies/origo/tracking/origo-supermimic-int8.onnx.gz"), true);
   assert.equal(exists("motions/origo/tracking/origo-supermimic-samples.json.gz"), true);
   assert.equal(exists("wasm/mujoco.wasm.gz"), true);
   assert.equal(exists("wasm/ort-wasm-simd-threaded.wasm.gz"), true);

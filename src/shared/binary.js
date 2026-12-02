@@ -67,3 +67,14 @@ export async function createWasmUrl(path, onProgress) {
   const bytes = await decompressGzip(compressed, onProgress);
   return URL.createObjectURL(new Blob([bytes], { type: "application/wasm" }));
 }
+
+// 有些静态托管（例如 Hugging Face Space 的 *.static.hf.space）会把 .mjs 以 text/plain
+// 返回，浏览器随即拒绝把它当作模块加载，报错形如
+// "Failed to fetch dynamically imported module"。这里先取回源码文本，再用 Blob
+// 重新声明 MIME 生成模块 URL，从而不受托管方 MIME 配置影响。
+export async function createModuleUrl(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(`推理运行时加载失败 (${response.status}): ${path}`);
+  const source = await response.text();
+  return URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+}
