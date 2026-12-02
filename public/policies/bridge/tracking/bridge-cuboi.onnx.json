@@ -1,0 +1,32 @@
+{
+  "robot": "bridge",
+  "task_type": "tracking",
+  "source_file": "weights/release/cuboi-mini3-seed0/policy-package/policy.onnx",
+  "input": {
+    "name": "obs_hist",
+    "shape": [
+      1,
+      690
+    ]
+  },
+  "goal": {
+    "name": "goal",
+    "shape": [
+      1,
+      520
+    ]
+  },
+  "output": {
+    "name": "raw_action",
+    "shape": [
+      1,
+      21
+    ]
+  },
+  "observation_frame": 69,
+  "observation_history": 10,
+  "goal_frame": 52,
+  "goal_frames": 10,
+  "joint_count": 21,
+  "sha256": "557a8843c460e616d3c819560e2613d0d5a72a85d031cdaf1a42da3a5f52dcbc"
+}

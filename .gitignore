@@ -1,0 +1,22 @@
+# dependencies
+node_modules/
+
+# Hugging Face Space 在构建任务中生成独立的 Simulator 发布产物
+/dist-space/
+# local Vite cache
+.vite/
+
+# locally generated compressed assets
+/public/robot/**/*.gz
+/public/policies/**/*.gz
+/public/wasm/
+
+# local preview and browser artifacts
+*.log
+.screenshots/
+
+# editor and OS files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/settings.json

@@ -1,0 +1,29 @@
+{
+  "name": "origo-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "predev": "npm run assets:compress",
+    "build": "vite build && node scripts/prune-build.mjs && node scripts/prerender-docs.mjs && node scripts/select-simulator-entry.mjs",
+    "prebuild": "npm run assets:compress",
+    "build:space": "vite build --config vite.space.config.js && node scripts/finalize-space-build.mjs",
+    "prebuild:space": "npm run assets:compress",
+    "preview": "vite preview",
+    "assets:compress": "node scripts/compress-assets.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "pretest": "npm run assets:compress",
+    "test:simulator": "node --test tests/simulator-assets.test.mjs",
+    "check": "npm run build && npm run build:space && npm test"
+  },
+  "devDependencies": {
+    "vite": "^5.4.19"
+  },
+  "dependencies": {
+    "@mujoco/mujoco": "^3.16.0",
+    "marked": "^18.1.1",
+    "onnxruntime-web": "^1.30.0",
+    "three": "^0.163.0"
+  }
+}

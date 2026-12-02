@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#fdfdfb" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="color-scheme" content="light" />
+    <meta name="description" content="Simulator 浏览器内 MuJoCo 仿真器，支持虚拟摇杆、策略监测与地形编辑。" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Simulator" />
+    <meta property="og:url" content="../simulator/" />
+    <meta property="og:title" content="Simulator — 浏览器内机器人仿真" />
+    <meta property="og:description" content="在浏览器中加载 MuJoCo WASM 与 ONNX 策略，运行机器人仿真并编辑地形。" />
+    <meta property="og:image" content="../brand/zeroth-logo.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="../brand/apple-touch-icon.png" />
+    <link rel="stylesheet" href="../src/simulator/style.css" />
+    <title>Simulator</title>
+  </head>
+  <body>
+    <main id="scene" aria-label="Simulator 机器人仿真画面">
+      <div id="bootScreen" class="boot-screen" role="status">
+        <canvas id="sceneGeneration" class="scene-generation" aria-hidden="true"></canvas>
+        <div class="boot-terminal">
+          <div class="boot-titlebar" aria-hidden="true">
+            <span class="boot-window-controls"><i></i><i></i><i></i></span>
+            <span class="boot-window-title">Simulator — zsh</span>
+          </div>
+          <div class="boot-terminal-body">
+            <div class="boot-mark">ZEROTH ROBOT / SIMULATOR</div>
+            <p class="boot-command"><span>zeroth@simulator</span> <span>~</span> % ./simulator --boot</p>
+            <strong>正在启动仿真环境</strong>
+            <div class="boot-stage-row"><i class="boot-status-dot" aria-hidden="true"></i><span id="bootStage" aria-live="polite">$ 初始化运行环境</span></div>
+            <div class="boot-progress-heading"><span>当前资源下载</span><output id="bootPercent">等待资源</output></div>
+            <div class="boot-progress" role="progressbar" aria-label="当前资源下载进度" aria-valuemin="0" aria-valuemax="100"><i id="bootProgress" class="indeterminate"></i></div>
+            <div class="boot-terminal-footer"><span>WASM · ONNX · ROBOT ASSETS</span><span>本地仿真资源</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="selectionLoader" class="selection-loader" role="status" aria-live="polite" hidden>
+        <div class="selection-loader-card">
+          <div class="selection-loader-heading"><strong id="selectionLoaderTitle">正在切换资源</strong><output id="selectionLoaderPercent">准备中</output></div>
+          <div class="selection-loader-stage"><i class="boot-status-dot" aria-hidden="true"></i><span id="selectionLoaderStage">正在准备资源</span></div>
+          <div class="selection-progress" role="progressbar" aria-label="机器人切换进度" aria-valuemin="0" aria-valuemax="100"><i id="selectionLoaderProgress"></i></div>
+        </div>
+      </div>
+
+      <div id="comparisonViews" class="comparison-views">
+        <section id="referencePanel" class="comparison-panel" aria-label="重定向动作参考视图">
+          <header class="comparison-panel-header"><strong>重定向数据</strong><span id="referenceMotionName" class="comparison-motion-name"></span><output id="referenceClock">0.00 s</output></header>
+          <div id="referenceViewport" class="comparison-viewport"></div>
+        </section>
+        <section id="trackerPanel" class="comparison-panel" aria-label="机器人动作跟踪视图">
+          <header class="comparison-panel-header"><strong>机器人 Tracker</strong><span id="trackerMotionName" class="comparison-motion-name"></span><output id="trackerClock">0.00 s</output></header>
+          <div id="trackerViewport" class="comparison-viewport" data-guide-target="viewport"></div>
+        </section>
+      </div>
+
+      <div id="motionHud" class="motion-hud" hidden><span>参考虚影</span><strong id="motionName"></strong><output id="motionClock">0.00 s</output><span>实体跟踪</span></div>
+
+      <header class="top-bar">
+        <a class="brand" href="../" aria-label="元点智能 Simulator">
+          <img class="brand-logo" src="../brand/zeroth-logo.png" alt="Zeroth 元点智能" />
+          <span class="brand-text"><small>ZEROTH ROBOT</small><strong>Simulator</strong></span>
+        </a>
+        <div class="top-selectors" id="topSelectors" data-guide-target="selectors" aria-label="仿真配置">
+          <select id="robotModel" aria-label="第一步：选择机器人"></select>
+          <select id="policy" aria-label="第二步：选择策略"></select>
+          <select id="motionClip" aria-label="选择全身轨迹" hidden></select>
+        </div>
+        <div class="top-main-actions">
+          <button id="start" class="primary" disabled>开始</button>
+          <details id="topTools" class="top-tools" data-guide-target="tools">
+            <summary aria-label="打开仿真工具菜单"><span class="tools-glyph" aria-hidden="true">☷</span><span>工具</span><span class="tools-chevron" aria-hidden="true">⌄</span></summary>
+            <div class="tools-menu" aria-label="仿真工具">
+              <button id="reset" disabled>重置场景</button>
+              <button id="recordMotion" disabled>录制动作</button>
+              <button id="exportMotion" disabled>导出动画</button>
+              <button id="cmdToggle" disabled aria-controls="cmdPanel" aria-expanded="false">运动指令</button>
+              <button id="monitorToggle" disabled aria-controls="monitorPanel" aria-expanded="false">策略监测</button>
+              <button id="terrainToggle" disabled aria-controls="terrainPanel" aria-expanded="false">地形编辑</button>
+              <button id="fullscreen">全屏显示</button>
+              <button id="exitFullscreen" hidden>退出全屏</button>
+              <button id="onboardingReplay">查看操作引导</button>
+              <a class="project-link" href="https://github.com/ZerothRobot" target="_blank" rel="noopener noreferrer" aria-label="查看 ZerothRobot 项目">
+                <svg class="github-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943" /></svg>
+                <span>ZerothRobot 项目</span>
+              </a>
+            </div>
+          </details>
+        </div>
+        <div class="top-status">
+          <output id="clock" class="clock">0.00 s</output>
+          <span id="engineState" class="pill" role="status">正在加载…</span>
+        </div>
+      </header>
+
+      <section id="onboarding" class="onboarding" role="dialog" aria-modal="false" aria-labelledby="guideTitle" aria-describedby="guideDescription" hidden>
+        <div class="guide-heading">
+          <span id="guideStep" class="guide-step">快速上手 · 01 / 05</span>
+          <button id="guideClose" class="guide-close" aria-label="跳过操作引导">×</button>
+        </div>
+        <h2 id="guideTitle">观察仿真场景</h2>
+        <p id="guideDescription" class="guide-description"></p>
+        <div class="guide-progress" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="guide-footer">
+          <button id="guideSkip" class="guide-skip">跳过引导</button>
+          <div><button id="guidePrevious" class="guide-previous">上一步</button><button id="guideNext" class="guide-next">下一步 <span aria-hidden="true">→</span></button></div>
+        </div>
+      </section>
+      <div class="virtual-joystick joystick-left" id="leftJoystick" data-guide-target="controller" role="group" aria-label="左虚拟摇杆，控制前后左右">
+        <div class="joystick-label"><strong>移动</strong><span>MOVE / XY</span></div>
+        <div class="joystick-base"><i class="joystick-cross horizontal"></i><i class="joystick-cross vertical"></i><div class="joystick-knob"></div></div>
+        <output id="leftJoystickValue">vx 0.00 · vy 0.00</output>
+      </div>
+      <div class="virtual-joystick joystick-right" id="rightJoystick" data-guide-target="controller" role="group" aria-label="右虚拟摇杆，控制左右转向">
+        <div class="joystick-label"><strong>转向</strong><span>TURN / YAW</span></div>
+        <div class="joystick-base"><i class="joystick-cross horizontal"></i><i class="joystick-cross vertical"></i><div class="joystick-knob"></div></div>
+        <output id="rightJoystickValue">ω 0.00</output>
+      </div>
+
+      <aside id="cmdPanel" class="cmd-panel" aria-label="CMD 控制器" hidden>
+        <div class="panel-heading" title="按住标题拖动面板">
+          <div><p class="panel-kicker">SIMULATOR / CMD</p><strong>运动指令</strong></div>
+          <button id="cmdClose" class="icon-button" aria-label="关闭 CMD 控制器">×</button>
+        </div>
+        <p class="panel-copy">Q/E 转向、W/S 前后、A/D 横移；此处设置按键和摇杆对应的速度赋值。</p>
+        <div class="controller-status"><span>输入模式</span><output id="controlSource">待命</output></div>
+        <div class="command-settings">
+          <label><span>vx 速度</span><input id="commandSpeedVx" type="range" min="0" max="1.5" step="0.01" value="0.8" /><output id="commandSpeedVxValue">0.80 m/s</output></label>
+          <label><span>vy 速度</span><input id="commandSpeedVy" type="range" min="0" max="0.6" step="0.01" value="0.3" /><output id="commandSpeedVyValue">0.30 m/s</output></label>
+          <label><span>ω 速度</span><input id="commandSpeedYaw" type="range" min="0" max="1.5" step="0.01" value="0.8" /><output id="commandSpeedYawValue">0.80 rad/s</output></label>
+        </div>
+        <p class="speed-note">速度上限已放宽；超出策略训练区间的指令可能使步态退化。</p>
+        <div class="command-live" aria-label="当前运动指令">
+          <strong>当前指令</strong>
+          <div><span>vx</span><output id="commandVxValue">0.00 m/s</output></div>
+          <div><span>vy</span><output id="commandVyValue">0.00 m/s</output></div>
+          <div><span>ω</span><output id="commandYawValue">0.00 rad/s</output></div>
+        </div>
+        <button id="commandStop" class="stop-command">归中 / 急停指令</button>
+      </aside>
+
+      <aside id="monitorPanel" class="monitor-panel" aria-label="策略监测" hidden>
+        <div class="panel-heading" title="按住标题拖动面板">
+          <div><p class="panel-kicker">SIMULATOR / TELEMETRY</p><strong>策略监测</strong></div>
+          <button id="monitorClose" class="icon-button" aria-label="关闭策略监测">×</button>
+        </div>
+        <div class="telemetry-summary"><span>机身 <output id="bodyPosition">x 0.00 · y 0.00 · z 0.00</output></span><span>接触 <output id="contactCount">0</output> · 地形 <output id="terrainContactCount">0</output></span></div>
+        <canvas id="actionChart" width="320" height="132" role="img" aria-label="策略动作输出曲线"></canvas>
+        <div id="actionValues" class="action-values" aria-label="当前关节动作输出"></div>
+      </aside>
+
+      <aside id="terrainPanel" class="terrain-panel" aria-label="地形编辑器" hidden>
+        <div class="panel-heading" title="按住标题拖动面板">
+          <div><p class="panel-kicker">SIMULATOR / TERRAIN</p><strong>地形编辑器</strong></div>
+          <button id="terrainClose" class="icon-button" aria-label="关闭地形编辑器">×</button>
+        </div>
+        <p class="panel-copy">浏览器内编辑；应用时同步更新物理碰撞。可导入 ArenaX 场景 JSON 或基础 box XML。</p>
+        <div class="terrain-form">
+          <label>地表<select id="terrainKind"><option value="flat">平地</option><option value="slope">坡道</option><option value="stairs">阶梯</option><option value="obstacle_mix">随机障碍</option></select></label>
+          <label>随机种子<input id="terrainSeed" type="number" min="0" max="99999" value="7" /></label>
+        </div>
+        <div class="terrain-tools" aria-label="障碍工具">
+          <button data-terrain-tool="platform" class="active">高台</button><button data-terrain-tool="stairs">台阶</button><button data-terrain-tool="ramp">斜坡</button><button data-terrain-tool="stones">梅花桩</button><button data-terrain-tool="wall">矮墙</button>
+        </div>
+        <canvas id="terrainMap" width="520" height="260" role="img" aria-label="地形俯视编辑画布；拖动已有障碍可调整位置"></canvas>
+        <p id="terrainHint" class="terrain-hint">点击俯视图空白处放置障碍；直接拖动已有标记调整位置。最后点击“应用到场景”。</p>
+        <div id="terrainElements" class="terrain-elements"></div>
+        <div id="terrainElementEditor" class="terrain-element-editor" hidden>
+          <strong id="elementEditorTitle">选中障碍</strong>
+          <label>位置 X · m<input id="elementX" type="number" min="-10" max="10" step="0.1" /></label>
+          <label>位置 Y · m<input id="elementY" type="number" min="-8" max="8" step="0.1" /></label>
+          <label>朝向 · °<input id="elementYaw" type="number" min="-180" max="180" step="5" /></label>
+          <label data-element-for="platform wall ramp stones">长度 · m<input id="elementLength" type="number" min="0.05" max="10" step="0.01" /></label>
+          <label data-element-for="platform wall ramp stones">宽度 · m<input id="elementWidth" type="number" min="0.05" max="10" step="0.01" /></label>
+          <label data-element-for="platform wall ramp stones">高度 · m<input id="elementHeight" type="number" min="0.04" max="10" step="0.01" /></label>
+          <label data-element-for="stairs">每阶深度 · m<input id="stepDepth" type="number" min="0.05" max="2" step="0.01" /></label>
+          <label data-element-for="stairs">每阶宽度 · m<input id="stepWidth" type="number" min="0.05" max="10" step="0.01" /></label>
+          <label data-element-for="stairs">每阶高度 · m<input id="stepHeight" type="number" min="0.02" max="1" step="0.01" /></label>
+          <label data-element-for="stairs">台阶数量<input id="stepCount" type="number" min="1" max="20" step="1" /></label>
+          <label data-element-for="ramp">斜率 · %<input id="elementSlope" type="number" min="1" max="100" step="0.01" /></label>
+          <label data-element-for="stones">横向数量<input id="stoneColumns" type="number" min="1" max="8" step="1" /></label>
+          <label data-element-for="stones">纵向数量<input id="stoneRows" type="number" min="1" max="8" step="1" /></label>
+          <label data-element-for="stones">横向间距 · m<input id="stoneGapX" type="number" min="0" max="5" step="0.01" /></label>
+          <label data-element-for="stones">纵向间距 · m<input id="stoneGapY" type="number" min="0" max="5" step="0.01" /></label>
+          <label data-element-for="stones">排布<select id="stoneLayout"><option value="aligned">并列</option><option value="staggered">交错</option><option value="diagonal">斜列</option></select></label>
+        </div>
+        <div class="terrain-actions">
+          <button id="terrainClear">清空</button><button id="terrainExport">导出 JSON</button>
+          <label class="file-button">导入<input id="terrainImport" type="file" accept=".json,.xml,application/json,text/xml" /></label>
+          <button id="terrainApply" class="primary">应用到场景</button>
+        </div>
+      </aside>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    </main>
+    <noscript>
+      <p style="margin: 3rem; font-family: system-ui, sans-serif; line-height: 1.6">
+        Simulator 需要 JavaScript、WebAssembly 与 WebGL。项目代码位于
+        <a href="https://github.com/ZerothRobot">GitHub</a>。
+      </p>
+    </noscript>
+    <script type="module" src="../src/simulator/main.js"></script>
+  </body>
+</html>

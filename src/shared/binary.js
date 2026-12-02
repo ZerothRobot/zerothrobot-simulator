@@ -1,0 +1,69 @@
+// Copyright (c) 2026-2027 zh
+/**
+ * 内容：
+ *    下载预压缩的二进制资源并在浏览器内解压。
+ *    优先读取同路径的 .gz 文件，服务端未提供压缩文件时回退到原始文件。
+ */
+
+export const supportsGzipDecompression = () => typeof DecompressionStream === "function";
+
+async function readTrackedResponse(response, onProgress) {
+  if (!response.ok) throw new Error(`资源加载失败 (${response.status})`);
+  if (!response.body) return response.arrayBuffer();
+  const totalHeader = Number(response.headers.get("content-length"));
+  const total = Number.isFinite(totalHeader) && totalHeader > 0 ? totalHeader : null;
+  const reader = response.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.byteLength;
+    onProgress?.({ loaded, total });
+  }
+  const bytes = new Uint8Array(loaded);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes.buffer;
+}
+
+async function decompressGzip(response, onProgress) {
+  // 静态服务器可能对 .gz 文件设置 Content-Encoding: gzip，此时浏览器已解压。
+  const bytes = await readTrackedResponse(response, onProgress);
+  if (response.headers.get("content-encoding") === "gzip") return bytes;
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+}
+
+async function readArrayBuffer(response, path, onProgress) {
+  if (!response.ok) throw new Error(`资源加载失败 (${response.status}): ${path}`);
+  if (response.headers.get("content-type")?.includes("text/html")) {
+    throw new Error(`资源 ${path} 返回了网页而非文件，请刷新页面或重启仿真服务`);
+  }
+  return readTrackedResponse(response, onProgress);
+}
+
+export async function fetchBinary(path, onProgress) {
+  if (path.endsWith(".gz")) return decompressGzip(await fetch(path), onProgress);
+  if (supportsGzipDecompression()) {
+    try {
+      const compressed = await fetch(`${path}.gz`);
+      if (compressed.ok && !compressed.headers.get("content-type")?.includes("text/html")) {
+        return await decompressGzip(compressed, onProgress);
+      }
+    } catch {
+      // 压缩资源不可用时回退到原始文件。
+    }
+  }
+  return readArrayBuffer(await fetch(path), path, onProgress);
+}
+
+export async function createWasmUrl(path, onProgress) {
+  if (!supportsGzipDecompression()) {
+    throw new Error("当前浏览器不支持 DecompressionStream，无法加载压缩后的 WASM 文件。");
+  }
+  const compressed = await fetch(`${path}.gz`);
+  if (!compressed.ok) throw new Error(`WASM 资源加载失败 (${compressed.status}): ${path}.gz`);
+  const bytes = await decompressGzip(compressed, onProgress);
+  return URL.createObjectURL(new Blob([bytes], { type: "application/wasm" }));
+}

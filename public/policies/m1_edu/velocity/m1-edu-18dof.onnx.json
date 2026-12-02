@@ -1,0 +1,22 @@
+{
+  "robot": "m1_edu",
+  "task_type": "velocity",
+  "source_file": "deploy_models/model.onnx",
+  "observation_frame": 47,
+  "observation_history": 5,
+  "input": {
+    "name": "input",
+    "shape": [
+      1,
+      235
+    ]
+  },
+  "output": {
+    "name": "output",
+    "shape": [
+      1,
+      18
+    ]
+  },
+  "sha256": "c53022fe04b31201fb9ab6244db15ef02021d053b59b4d3517cf025de1cea35d"
+}
