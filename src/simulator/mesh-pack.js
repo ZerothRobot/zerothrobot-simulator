@@ -8,6 +8,7 @@
  */
 
 import { MeshoptDecoder } from "meshoptimizer/decoder";
+import { tr } from "./i18n.js";
 
 export const MESH_PACK_MAGIC = "OMSH";
 export const MESH_PACK_VERSION = 2;
@@ -23,13 +24,13 @@ const QUANT_OFFSET = 32768;
 export async function parseMeshPack(source) {
   await MeshoptDecoder.ready;
   const bytes = source instanceof Uint8Array ? source : new Uint8Array(source);
-  if (bytes.length < 8) throw new Error("网格包过短");
+  if (bytes.length < 8) throw new Error(tr("网格包过短"));
   const text = new TextDecoder();
   const magic = text.decode(bytes.subarray(0, 4));
-  if (magic !== MESH_PACK_MAGIC) throw new Error(`网格包标识不符：${JSON.stringify(magic)}`);
+  if (magic !== MESH_PACK_MAGIC) throw new Error(tr("网格包标识不符：{0}", JSON.stringify(magic)));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const version = view.getUint16(4, true);
-  if (version !== MESH_PACK_VERSION) throw new Error(`不支持的网格包版本：${version}`);
+  if (version !== MESH_PACK_VERSION) throw new Error(tr("不支持的网格包版本：{0}", version));
   const count = view.getUint16(6, true);
   const meshes = new Map();
   let offset = 8;
@@ -39,7 +40,7 @@ export async function parseMeshPack(source) {
     const vertexCount = view.getUint32(offset, true); offset += 4;
     const indexCount = view.getUint32(offset, true); offset += 4;
     const indexBytes = view.getUint8(offset); offset += 1;
-    if (indexBytes !== 2 && indexBytes !== 4) throw new Error(`网格 ${name} 的索引宽度非法：${indexBytes}`);
+    if (indexBytes !== 2 && indexBytes !== 4) throw new Error(tr("网格 {0} 的索引宽度非法：{1}", name, indexBytes));
     const min = [view.getFloat32(offset, true), view.getFloat32(offset + 4, true), view.getFloat32(offset + 8, true)]; offset += 12;
     const span = [view.getFloat32(offset, true), view.getFloat32(offset + 4, true), view.getFloat32(offset + 8, true)]; offset += 12;
     const vertexBytes = view.getUint32(offset, true); offset += 4;
@@ -59,9 +60,9 @@ export async function parseMeshPack(source) {
     }
     const indices = indexBytes === 2 ? new Uint16Array(indexCount) : new Uint32Array(indexCount);
     MeshoptDecoder.decodeIndexSequence(new Uint8Array(indices.buffer), indexCount, indexBytes, encodedIndices);
-    if (indexCount % 3 !== 0) throw new Error(`网格 ${name} 的索引数不是 3 的倍数`);
+    if (indexCount % 3 !== 0) throw new Error(tr("网格 {0} 的索引数不是 3 的倍数", name));
     meshes.set(name, { positions, indices, triangles: indexCount / 3 });
   }
-  if (offset !== bytes.length) throw new Error(`网格包尾部有多余数据：${offset} != ${bytes.length}`);
+  if (offset !== bytes.length) throw new Error(tr("网格包尾部有多余数据：{0} != {1}", offset, bytes.length));
   return meshes;
 }

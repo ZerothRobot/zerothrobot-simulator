@@ -15,6 +15,7 @@
 
 import { TERRAIN_SLOT_COUNT } from "./config.js";
 import { airWalls, footballGoalGeoms, rampFaces, rampVertices, terrainBoxes, terrainState, footballBoards, footballBallSpawn, FOOTBALL, FOOTBALL_BALL_BIT } from "./terrain-model.js";
+import { tr } from "./i18n.js";
 
 /** 扫描 <default class="X"> 块（支持嵌套），返回 class → geom 默认属性。 */
 function readDefaultClasses(xml) {
@@ -139,7 +140,7 @@ export function terrainXml(xml) {
   // 保留一个明确的平地碰撞体，移除源场景中的重复平面。
   worldbody.querySelector('geom[name="floor"]')?.remove();
   const definitions = terrainBoxes();
-  if (definitions.length > TERRAIN_SLOT_COUNT) throw new Error(`地形最多支持 ${TERRAIN_SLOT_COUNT} 个碰撞组件。`);
+  if (definitions.length > TERRAIN_SLOT_COUNT) throw new Error(tr("地形最多支持 {0} 个碰撞组件。", TERRAIN_SLOT_COUNT));
   definitions.forEach((definition, index) => {
     const isRamp = definition.type === "ramp";
     if (isRamp) {

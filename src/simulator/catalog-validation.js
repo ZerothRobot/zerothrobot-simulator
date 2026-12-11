@@ -61,7 +61,7 @@ export function validateSimulatorCatalog(robots, policies) {
         }
       }
     }
-    if (["bridge", "supermimic"].includes(policy.mode)) {
+    if (["bridge", "supermimic", "rlJaxMimic"].includes(policy.mode)) {
       if (!positiveInteger(policy.historyLength)) errors.push(`${label}.historyLength must be a positive integer`);
       if (!positiveInteger(policy.goalSize)) errors.push(`${label}.goalSize must be a positive integer`);
     }

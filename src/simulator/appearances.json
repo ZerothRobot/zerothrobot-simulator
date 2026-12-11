@@ -9,6 +9,8 @@
     {
       "id": "chijin",
       "title": "赤金",
+      "finish": "metallic",
+      "glow": 0.9,
       "groups": {
         "body": {
           "color": "#b31b22"
@@ -91,6 +93,8 @@
     {
       "id": "warm-sand-3tone",
       "title": "暖砂",
+      "finish": "matte",
+      "glow": 0.6,
       "groups": {
         "body": {
           "color": "#d8bd8d"
@@ -136,6 +140,8 @@
     {
       "id": "lanbai",
       "title": "蓝白",
+      "finish": "gloss",
+      "glow": 0.8,
       "groups": {
         "body": {
           "color": "#f2f6fa"
@@ -239,6 +245,8 @@
     {
       "id": "porcelain",
       "title": "瓷白",
+      "finish": "gloss",
+      "glow": 0.9,
       "groups": {
         "body": {
           "color": "#ffffff"
@@ -284,6 +292,8 @@
     {
       "id": "obsidian",
       "title": "曜黑",
+      "finish": "satin",
+      "glow": 1.1,
       "groups": {
         "body": {
           "color": "#2c3238"
@@ -329,6 +339,8 @@
     {
       "id": "ocean",
       "title": "海蓝",
+      "finish": "metallic",
+      "glow": 0.9,
       "groups": {
         "body": {
           "color": "#1d6a8f"

@@ -8,7 +8,16 @@ export default defineConfig({
       // public/ 下有大二进制（策略 onnx 20~32 MB、meshes.bin）。复制这些文件时
       // Windows 会给文件加锁，watcher 报 EBUSY 直接把 dev server 打挂——它们本来
       // 就是静态资源，不需要热更新。
-      ignored: ["**/public/policies/**", "**/public/meshes/**", "**/public/robot/**", "**/dist*/**"],
+      // .tmp/ 是各会话的临时构建目录（esbuild 临时文件、Chrome profile 拷贝），
+      // watcher 扫到它同样会被 EBUSY 打挂；.screenshots 只放截图。
+      ignored: [
+        "**/public/policies/**",
+        "**/public/meshes/**",
+        "**/public/robot/**",
+        "**/dist*/**",
+        "**/.tmp/**",
+        "**/.screenshots/**",
+      ],
     },
   },
   build: {

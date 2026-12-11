@@ -8,10 +8,11 @@
 import * as THREE from "three";
 
 import { TERRAIN_AREA } from "./config.js";
+import { tr } from "./i18n.js";
 
 // 默认进场就是足球场（外观与场景卡第一位都对齐它）。
 export const terrainState = { kind: "football", seed: 7, height: 0.28, tool: "platform", elements: [], selected: null };
-export const terrainLabels = { platform: "高台", stairs: "台阶", ramp: "斜坡", boxes: "随机方块", wall: "矮墙" };
+export const terrainLabels = { platform: tr("高台"), stairs: tr("台阶"), ramp: tr("斜坡"), boxes: tr("随机方块"), wall: tr("矮墙") };
 export const terrainDefaults = {
   platform: { length: 1.8, width: 1.8, height: .28 },
   wall: { length: 2.5, width: .24, height: .28 },
@@ -33,14 +34,14 @@ function seededRandom(seed) {
   };
 }
 
-function box(x, y, z, sx, sy, sz, yaw = 0, label = "障碍") {
+function box(x, y, z, sx, sy, sz, yaw = 0, label = tr("障碍")) {
   return { x, y, z, sx, sy, sz, yaw, label };
 }
 
 // 闭合楔形：低边位于 z=0，高边达到 height。
 export const rampFaces = [0, 1, 2, 3, 5, 4, 0, 3, 4, 0, 4, 1, 1, 4, 5, 1, 5, 2, 0, 2, 5, 0, 5, 3];
 
-function ramp(x, y, height, sx, sy, yaw = 0, label = "斜坡") {
+function ramp(x, y, height, sx, sy, yaw = 0, label = tr("斜坡")) {
   return { type: "ramp", x, y, z: height / 2, sx, sy, sz: height / 2, yaw, label };
 }
 
@@ -93,10 +94,10 @@ export function footballBoards() {
   const ex = length / 2 + boardGapEnd + ht;   // 端线板（球门后面）中心
   const ey = width / 2 + boardGap + ht;       // 边线板中心
   return [
-    box(0, ey, boardH / 2, ex + ht, ht, boardH / 2, 0, "广告板"),
-    box(0, -ey, boardH / 2, ex + ht, ht, boardH / 2, 0, "广告板"),
-    box(ex, 0, boardH / 2, ht, ey, boardH / 2, 0, "广告板"),
-    box(-ex, 0, boardH / 2, ht, ey, boardH / 2, 0, "广告板"),
+    box(0, ey, boardH / 2, ex + ht, ht, boardH / 2, 0, tr("广告板")),
+    box(0, -ey, boardH / 2, ex + ht, ht, boardH / 2, 0, tr("广告板")),
+    box(ex, 0, boardH / 2, ht, ey, boardH / 2, 0, tr("广告板")),
+    box(-ex, 0, boardH / 2, ht, ey, boardH / 2, 0, tr("广告板")),
   ];
 }
 // 球门碰撞体（与视觉同形制）：门柱与横梁挡机器人也挡球；网面只挡球，机器人不会卡在网里。
@@ -119,15 +120,15 @@ export function footballGoalGeoms() {
     const quat = [Math.cos(theta / 2), 0, Math.sin(theta / 2), 0];
     // ---- 门框：挡机器人也挡球 ----
     for (const y of [halfW, -halfW]) {
-      geoms.push({ ...box(frontX, y, goalH / 2, postR, postR, goalH / 2, 0, "门柱"), isNet: false });
+      geoms.push({ ...box(frontX, y, goalH / 2, postR, postR, goalH / 2, 0, tr("门柱")), isNet: false });
     }
-    geoms.push({ ...box(frontX, 0, goalH + postR, postR, halfW, postR, 0, "横梁"), isNet: false });
+    geoms.push({ ...box(frontX, 0, goalH + postR, postR, halfW, postR, 0, tr("横梁")), isNet: false });
     // ---- 网：只挡球 ----
-    geoms.push({ ...box(midX, 0, goalH / 2, slopeLength / 2, halfW - netInset, netT / 2, 0, "球网:顶"), quat, isNet: true });
+    geoms.push({ ...box(midX, 0, goalH / 2, slopeLength / 2, halfW - netInset, netT / 2, 0, tr("球网:顶")), quat, isNet: true });
     for (const y of [halfW - netInset, -(halfW - netInset)]) {
-      geoms.push({ ...box(midX, y, goalH / 2, slopeLength / 2, netT / 2, goalH * 0.34, 0, "球网:侧"), quat, isNet: true });
+      geoms.push({ ...box(midX, y, goalH / 2, slopeLength / 2, netT / 2, goalH * 0.34, 0, tr("球网:侧")), quat, isNet: true });
     }
-    geoms.push({ ...box(backX, 0, netT / 2, netT, halfW - netInset, netT / 2, 0, "球网:底"), isNet: true });
+    geoms.push({ ...box(backX, 0, netT / 2, netT, halfW - netInset, netT / 2, 0, tr("球网:底")), isNet: true });
   }
   return geoms;
 }
@@ -157,31 +158,31 @@ function mixedCourseBoxes() {
   // 对齐训练课程 L8：台阶 8 cm、方块 6.4 cm、粗糙 2.4 cm、坡度 0.16。
   // 综合赛道使用 1 mm 量化，避免 1 cm 量化把 L8 粗糙地形实际压到最高 2 cm。
   const definitions = [
-    ...gridBoxes({ startX: 1.35, columns: 2, maxHeight: .024, seed: terrainState.seed + 101, label: "综合·粗糙", quantum: .001 }),
-    ...gridBoxes({ startX: 2.60, columns: 2, maxHeight: .064, seed: terrainState.seed + 202, label: "综合·随机方块", quantum: .001 }),
+    ...gridBoxes({ startX: 1.35, columns: 2, maxHeight: .024, seed: terrainState.seed + 101, label: tr("综合·粗糙"), quantum: .001 }),
+    ...gridBoxes({ startX: 2.60, columns: 2, maxHeight: .064, seed: terrainState.seed + 202, label: tr("综合·随机方块"), quantum: .001 }),
   ];
   // 三级上、三级下；最后一个下降踏步露出地面，避免零高度碰撞体。
   const stairStart = 3.85, tread = .35;
   const stairTops = [.08, .16, .24, .16, .08];
   stairTops.forEach((top, index) => definitions.push(box(
-    stairStart + (index + .5) * tread, 0, top / 2, tread / 2, 1.125, top / 2, 0, "综合·台阶")));
+    stairStart + (index + .5) * tread, 0, top / 2, tread / 2, 1.125, top / 2, 0, tr("综合·台阶"))));
   // 两段 0.8 m 坡道组成 0.128 m 高台，坡度 0.16（约 9.1°），随后回到平地。
-  definitions.push(ramp(6.70, 0, .128, .4, 1.125, 0, "综合·上坡"));
-  definitions.push(ramp(7.50, 0, .128, .4, 1.125, Math.PI, "综合·下坡"));
-  definitions.push(box(8.30, 0, .04, .08, 1.125, .04, 0, "综合·矮墙"));
+  definitions.push(ramp(6.70, 0, .128, .4, 1.125, 0, tr("综合·上坡")));
+  definitions.push(ramp(7.50, 0, .128, .4, 1.125, Math.PI, tr("综合·下坡")));
+  definitions.push(box(8.30, 0, .04, .08, 1.125, .04, 0, tr("综合·矮墙")));
   return definitions;
 }
 
 export function profileBoxes() {
   const height = terrainState.height;
-  if (terrainState.kind === "slope") return [ramp(3.8, 0, height, 3.2, 3.2, 0, "坡道")];
+  if (terrainState.kind === "slope") return [ramp(3.8, 0, height, 3.2, 3.2, 0, tr("坡道"))];
   if (terrainState.kind === "football") return [];
   if (terrainState.kind === "stairs") return Array.from({ length: 7 }, (_, index) => {
     const step = index + 1;
-    return box(2 + index * 0.62, 0, height * step / 14, 0.31, 1.8, height * step / 14, 0, "阶梯");
+    return box(2 + index * 0.62, 0, height * step / 14, 0.31, 1.8, height * step / 14, 0, tr("阶梯"));
   });
   if (terrainState.kind === "boxes") {
-    return gridBoxes({ startX: 1.35, columns: 6, maxHeight: .08, seed: terrainState.seed, label: "随机方块" });
+    return gridBoxes({ startX: 1.35, columns: 6, maxHeight: .08, seed: terrainState.seed, label: tr("随机方块") });
   }
   if (terrainState.kind === "obstacle_mix") return mixedCourseBoxes();
   return [];
@@ -203,7 +204,7 @@ export function elementBoxes(element) {
     const stepHeight = element.stepHeight ?? .12, stepWidth = element.stepWidth ?? 1.6;
     return Array.from({ length: count }, (_, index) => placedBox(
       (index - (count - 1) / 2) * depth, 0, stepHeight * (index + 1) / 2,
-      depth / 2, stepWidth / 2, stepHeight * (index + 1) / 2, "台阶"));
+      depth / 2, stepWidth / 2, stepHeight * (index + 1) / 2, tr("台阶")));
   }
   if (kind === "ramp") return [ramp(x, y, height, length / 2, width / 2, yaw)];
   if (kind === "boxes") {
@@ -214,7 +215,7 @@ export function elementBoxes(element) {
       const top = heights[col * rows + row];
       if (top <= 0) continue;
       definitions.push(placedBox((col - (columns - 1) / 2) * length, (row - (rows - 1) / 2) * width,
-        top / 2, length / 2, width / 2, top / 2, "随机方块"));
+        top / 2, length / 2, width / 2, top / 2, tr("随机方块")));
     }
     return definitions;
   }
@@ -227,10 +228,10 @@ export function elementBoxes(element) {
       const offset = element.layout === "staggered" && row % 2 ? pitchX / 2
         : element.layout === "diagonal" ? (row - (rows - 1) / 2) * pitchX / 2 : 0;
       return placedBox((col - (columns - 1) / 2) * pitchX + offset, (row - (rows - 1) / 2) * pitchY,
-        height / 2, length / 2, width / 2, height / 2, "梅花桩");
+        height / 2, length / 2, width / 2, height / 2, tr("梅花桩"));
     });
   }
-  return [placedBox(0, 0, height / 2, length / 2, width / 2, height / 2, kind === "wall" ? "矮墙" : "高台")];
+  return [placedBox(0, 0, height / 2, length / 2, width / 2, height / 2, kind === "wall" ? tr("矮墙") : tr("高台"))];
 }
 
 // 物理地面比可见地面各方向再外扩 1 m：宁可"走到边上还站得住"，也不要出现
@@ -258,7 +259,7 @@ export function terrainBoxes() {
   // Three.js 地面仅用于显示；显式加入 MuJoCo 碰撞盒，避免机器人在空地或障碍间隙中坠落。
   const halfX = TERRAIN_AREA.x + GROUND_MARGIN;
   const halfY = TERRAIN_AREA.y + GROUND_MARGIN;
-  return [box(0, 0, -0.08, halfX, halfY, .08, 0, "场地地面"), ...profileBoxes(), ...terrainState.elements.flatMap(elementBoxes)];
+  return [box(0, 0, -0.08, halfX, halfY, .08, 0, tr("场地地面")), ...profileBoxes(), ...terrainState.elements.flatMap(elementBoxes)];
 }
 
 export function newTerrainElement(kind, x, y) {

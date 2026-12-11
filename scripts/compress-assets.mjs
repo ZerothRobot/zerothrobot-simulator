@@ -56,7 +56,8 @@ async function policyTasks(directory) {
     if (entry.isDirectory()) tasks.push(...await policyTasks(path));
     // 策略图统一预压缩：大模型（30 MB 级）gzip 只能省 7%，但仍是净收益，
     // 且 fetchBinary 会优先取 .gz；小模型压缩率更高。
-    else if (/\.onnx$/i.test(entry.name)) tasks.push([path, `${path}.gz`]);
+    // RL-JAX 权重（.bin）是 bf16 舍入后按 float32 存储的，低 16 位全零，gzip 能省 55%。
+    else if (/\.(onnx|bin)$/i.test(entry.name)) tasks.push([path, `${path}.gz`]);
   }
   return tasks;
 }

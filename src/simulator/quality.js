@@ -7,9 +7,11 @@
  */
 
 export const QUALITY_PROFILES = {
-  full: { dpr: 2, shadows: true, aa: true },
-  balanced: { dpr: 1.5, shadows: true, aa: true },
-  light: { dpr: 1, shadows: false, aa: false },
+  // pbr：环境贴图（IBL）+ 轮廓光。轻量档关掉它，省掉每片元一次环境采样和一路平行光，
+  // 画面退回"半球光 + 主光"的旧观感，但帧率不受影响。
+  full: { dpr: 2, shadows: true, aa: true, pbr: true },
+  balanced: { dpr: 1.5, shadows: true, aa: true, pbr: true },
+  light: { dpr: 1, shadows: false, aa: false, pbr: false },
 };
 
 export const QUALITY_PREFERENCE_KEY = "origo-simulator-quality";

@@ -5,17 +5,22 @@
  */
 
 import * as THREE from "three";
+import { tr } from "./i18n.js";
 
 // 曲线序列：前三项为机体系角速度，后三项为姿态角（度）。
+// dark 是深色舞台下的配色：原来的 #0a0a0a（横滚角）画在深色底上会直接消失。
 const TWIST_SERIES = [
-  { label: "ωx", name: "横滚角速度", unit: "rad/s", color: "#c02626" },
-  { label: "ωy", name: "俯仰角速度", unit: "rad/s", color: "#1a7f45" },
-  { label: "ωz", name: "偏航角速度", unit: "rad/s", color: "#1499ac" },
-  { label: "roll", name: "横滚角", unit: "°", color: "#0a0a0a" },
-  { label: "pitch", name: "俯仰角", unit: "°", color: "#3aa8b3" },
-  { label: "yaw", name: "偏航角", unit: "°", color: "#6b6b6b" },
+  { label: "ωx", name: tr("横滚角速度"), unit: "rad/s", color: "#c02626", dark: "#ff7a7a" },
+  { label: "ωy", name: tr("俯仰角速度"), unit: "rad/s", color: "#1a7f45", dark: "#4ade80" },
+  { label: "ωz", name: tr("偏航角速度"), unit: "rad/s", color: "#1499ac", dark: "#45d3e2" },
+  { label: "roll", name: tr("横滚角"), unit: "°", color: "#0a0a0a", dark: "#f0f0fa" },
+  { label: "pitch", name: tr("俯仰角"), unit: "°", color: "#3aa8b3", dark: "#c084fc" },
+  { label: "yaw", name: tr("偏航角"), unit: "°", color: "#6b6b6b", dark: "#8b949c" },
 ];
 const HISTORY_LENGTH = 90;
+
+const isDarkTheme = () => (document.documentElement.dataset.theme || "dark") !== "light";
+const seriesColor = (series) => (isDarkTheme() ? series.dark : series.color);
 
 export function createTelemetry({ $, getContext }) {
   let lastTelemetryDraw = 0;
@@ -25,14 +30,33 @@ export function createTelemetry({ $, getContext }) {
 
   // 图例：颜色点 + 轴名 + 实时数值，和曲线一一对应。
   const legend = $("twistLegend");
+  const legendDots = [];
   const legendValues = TWIST_SERIES.map((series) => {
     const item = document.createElement("div");
     item.className = "twist-item";
-    item.innerHTML = `<i style="background:${series.color}" aria-hidden="true"></i><span class="tw">${series.label}</span><output>0.00</output>`;
+    item.innerHTML = `<i style="background:${seriesColor(series)}" aria-hidden="true"></i><span class="tw">${series.label}</span><output>0.00</output>`;
     item.title = `${series.name} / ${series.unit}`;
     legend.append(item);
+    legendDots.push(item.querySelector("i"));
     return item.querySelector("output");
   });
+  // 画布底色/网格/标注跟着主题走：读 CSS 变量，主题切换后重算一次（缓存按主题键失效）。
+  let palette = null;
+  let paletteTheme = null;
+  const chartPalette = () => {
+    const theme = isDarkTheme() ? "dark" : "light";
+    if (paletteTheme === theme) return palette;
+    const styles = getComputedStyle(document.documentElement);
+    palette = {
+      bg: styles.getPropertyValue("--raised").trim() || "#ffffff",
+      grid: styles.getPropertyValue("--hair").trim() || "#ececec",
+      axis: styles.getPropertyValue("--hair-strong").trim() || "#d0d0d0",
+      label: styles.getPropertyValue("--text-faint").trim() || "#9a9a9a",
+    };
+    paletteTheme = theme;
+    TWIST_SERIES.forEach((series, index) => { legendDots[index].style.background = seriesColor(series); });
+    return palette;
+  };
 
   // MuJoCo 自由关节：qvel[0..2] 是世界系线速度，qvel[3..5] 已机体系角速度。
   // 线速度旋到机体系，姿态角从四元数解出，统一成"角速度 + 角度"两组。
@@ -70,14 +94,15 @@ export function createTelemetry({ $, getContext }) {
       canvas.height = pixelHeight;
     }
     const width = cssWidth, height = cssHeight;
+    const colors = chartPalette();
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
     context.clearRect(0, 0, width, height);
-    context.fillStyle = "#ffffff";
+    context.fillStyle = colors.bg;
     context.fillRect(0, 0, width, height);
-    context.strokeStyle = "#ececec";
+    context.strokeStyle = colors.grid;
     context.lineWidth = 1;
     for (let row = 1; row < 4; row += 1) { const y = height * row / 4; context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke(); }
-    context.strokeStyle = "#d0d0d0";
+    context.strokeStyle = colors.axis;
     context.beginPath(); context.moveTo(0, height / 2); context.lineTo(width, height / 2); context.stroke();
 
     const samples = twistHistory;
@@ -94,7 +119,7 @@ export function createTelemetry({ $, getContext }) {
       TWIST_SERIES.forEach((series, index) => {
         const scale = index < 3 ? scaleOmega : scaleAngle;
         context.beginPath();
-        context.strokeStyle = series.color;
+        context.strokeStyle = seriesColor(series);
         context.globalAlpha = index < 3 ? .9 : .6;
         if (index >= 3) context.setLineDash([4, 3]); else context.setLineDash([]);
         samples.forEach((sample, i) => {
@@ -107,12 +132,12 @@ export function createTelemetry({ $, getContext }) {
       context.setLineDash([]);
     }
     context.globalAlpha = 1;
-    context.fillStyle = "#9a9a9a";
-    context.font = "10px ui-monospace, Menlo, Consolas, monospace";
+    context.fillStyle = colors.label;
+    context.font = '12px "Fusion Pixel 12px Mono", ui-monospace, Menlo, Consolas, monospace';
     context.textAlign = "right";
     context.textBaseline = "middle";
     context.fillText(`ω ±${peakOmega.toFixed(1)}`, width - 4, 10);
-    context.fillText(`角 ±${peakAngle.toFixed(0)}°`, width - 4, height - 10);
+    context.fillText(tr("角 ±{0}°", peakAngle.toFixed(0)), width - 4, height - 10);
     context.textAlign = "left";
   }
 

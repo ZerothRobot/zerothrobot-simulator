@@ -39,11 +39,22 @@ test("Space 产物以 Simulator 为唯一页面入口", options, () => {
   assert.equal(exists("wasm/ort-wasm-simd-threaded.wasm.gz"), true);
 });
 
-test("Space 产物带中文字体分片", options, () => {
-  const directory = new URL("fonts/sarasa/", output);
-  assert.equal(exists("fonts/sarasa"), true);
-  const chunks = readdirSync(directory).filter((name) => name.endsWith(".woff2"));
-  assert.ok(chunks.length > 0, "缺中文字体分片");
+test("Space 产物带自托管字体（全部内联）", options, () => {
+  // HF 的 pre-receive 钩子拒收非 LFS 的二进制文件：七套字面都以 base64 内联进一份
+  // fonts/fonts.css（见 scripts/finalize-space-build.mjs），产物里不再有 woff2 文件。
+  const css = read("fonts/fonts.css");
+  for (const family of ["Doto", "Fusion Pixel 12px", "Fusion Pixel 12px Mono", "Fusion Pixel 10px", "Noto Sans SC"]) {
+    assert.match(css, new RegExp(`font-family:\\s*"?${family}"?`), `缺 ${family}`);
+  }
+  assert.equal((css.match(/data:font\/woff2;base64,/g) || []).length, 7, "七套字面都应内联 woff2");
+  for (const weight of ["100 900", "400 500", "600", "700 800"]) {
+    assert.match(css, new RegExp(`font-weight:${weight}`), `缺字重 ${weight}`);
+  }
+  assert.equal(exists("fonts/doto/doto-latin-variable.woff2"), false, "woff2 本体不应留在产物里");
+  assert.equal(exists("fonts/noto-sans-sc/fonts-cjk.css"), false, "旧的汉字字体 CSS 已改名");
+  // 主 CSS 里的 @font-face 已被剥掉，页面只从 fonts/fonts.css 拿字体。
+  const mainCss = readdirSync(new URL("assets/", output)).find((file) => file.endsWith(".css"));
+  assert.doesNotMatch(read(`assets/${mainCss}`), /@font-face/, "主 CSS 不应再带字体声明");
 });
 
 test("Space 产物带足球场贴图", options, () => {

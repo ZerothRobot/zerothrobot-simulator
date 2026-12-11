@@ -16,8 +16,11 @@ const missingGzip = new Set();
 async function readTrackedResponse(response, onProgress) {
   if (!response.ok) throw new Error(`资源加载失败 (${response.status})`);
   if (!response.body) return response.arrayBuffer();
-  const totalHeader = Number(response.headers.get("content-length"));
-  const total = Number.isFinite(totalHeader) && totalHeader > 0 ? totalHeader : null;
+  const header = Number(response.headers.get("content-length"));
+  // 服务端带 Content-Encoding 时浏览器已透明解压：流里的字节是解压后的大小，
+  // 和 content-length（压缩后）不是一个单位，不能拿来算百分比或显示"X / Y"。
+  const decoded = Boolean(response.headers.get("content-encoding"));
+  const total = !decoded && Number.isFinite(header) && header > 0 ? header : null;
   const reader = response.body.getReader();
   const chunks = [];
   let loaded = 0;
@@ -26,7 +29,7 @@ async function readTrackedResponse(response, onProgress) {
     if (done) break;
     chunks.push(value);
     loaded += value.byteLength;
-    onProgress?.({ loaded, total });
+    onProgress?.({ loaded, total: total === null ? null : Math.max(total, loaded), decoded });
   }
   const bytes = new Uint8Array(loaded);
   let offset = 0;

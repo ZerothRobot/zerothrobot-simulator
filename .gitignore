@@ -11,6 +11,7 @@ node_modules/
 # locally generated compressed assets
 /public/robot/**/*.gz
 /public/robot/**/meshes.bin
+/public/robot/**/physics/
 /public/policies/**/*.gz
 /public/wasm/
 

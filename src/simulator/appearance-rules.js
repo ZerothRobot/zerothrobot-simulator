@@ -208,7 +208,18 @@ function applyUniforms(uniforms, data) {
  * @param {object} data shaderUniforms(paint) 的结果
  * @param {THREE.Material|null} reuse 上一次的材质
  */
-export function ruleMaterial(data, reuse = null) {
+// 按 MJCF material 名给的 PBR 档位：外壳哑光、关节/结构件偏金属、黑色件带一点清漆感。
+// 之前所有零件共用 roughness .62 / metalness .12，机器人整体像一层塑料壳。
+export const PBR_ROLES = {
+  metal: { roughness: .34, metalness: .82 },
+  white: { roughness: .4, metalness: .06 },
+  gray: { roughness: .46, metalness: .26 },
+  black: { roughness: .36, metalness: .48 },
+};
+export const PBR_DEFAULT = { roughness: .48, metalness: .16 };
+export const pbrFor = (role) => PBR_ROLES[role] || PBR_DEFAULT;
+
+export function ruleMaterial(data, reuse = null, role = null) {
   const caps = {
     blocks: capFor(data.blocks.length),
     regions: capFor(data.regions.length),
@@ -219,14 +230,18 @@ export function ruleMaterial(data, reuse = null) {
   if (reuse?.userData?.ruleKey === key) {
     // 容量没变：uniform 对象被 program 直接引用着，就地改值即可，不重编译。
     applyUniforms(reuse.userData.uniforms, data);
+    const next = pbrFor(role);
+    reuse.roughness = next.roughness;
+    reuse.metalness = next.metalness;
     return reuse;
   }
 
   const uniforms = emptyUniforms(caps);
   applyUniforms(uniforms, data);
 
+  const pbr = pbrFor(role);
   const material = new THREE.MeshStandardMaterial({
-    color: 0xffffff, roughness: .62, metalness: .12, flatShading: true,
+    color: 0xffffff, roughness: pbr.roughness, metalness: pbr.metalness,
   });
   material.userData.ruleKey = key;
   material.userData.uniforms = uniforms;

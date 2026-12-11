@@ -72,6 +72,58 @@ export async function purgeOldAssetCaches() {
   }
 }
 
+// 立即发出请求并把响应体交给消费方，同时在后台写进资产缓存；登记给 cachedFetch，
+// 正式请求看到同一个 in-flight 就直接接管这具响应体，不重复下载、也不用等写盘。
+// fetch 在调用时同步发出，所以主线程被长任务（模型构建）占住时它照样在路上——
+// 这正是把策略侧 4.7 MB 挪进构建窗口所需要的。
+export function prefetchAsset(url) {
+  const registry = (globalThis.__assetPrefetch ||= {});
+  if (registry[url]) return registry[url];
+  let task;
+  try {
+    task = (async () => {
+      const storage = cacheStorage();
+      let cache = null;
+      if (storage) {
+        try {
+          cache = await storage.open(CACHE_NAME);
+          const hit = await cache.match(url);
+          if (hit) return hit;
+        } catch {
+          cache = null;
+        }
+      }
+      const response = await fetchWithTimeout(url, undefined, FETCH_TIMEOUT_MS);
+      if (!response.ok || response.headers.get("content-type")?.includes("text/html")) return undefined;
+      // 写盘放后台：响应体先给消费方（进度条从第一个字节起就走），磁盘不再卡在关键路径上。
+      if (cache) cache.put(url, response.clone()).catch(() => {});
+      return response;
+    })().catch(() => undefined);
+  } catch {
+    return null;
+  }
+  registry[url] = task;
+  return task;
+}
+
+// 构建期注入的小文件字节（≤ 4 KB 的碰撞网格等）。LFS 资产要先 302 跳到跨源 CDN 再等源站首字节，
+// 线上实测一个 180 B 的 STL 也要 0.6–2.8 s；这点字节直接给，值一条请求。
+function inlineResponse(url) {
+  const payload = globalThis.__assetInline?.[url];
+  if (!payload) return null;
+  try {
+    const binary = atob(payload);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new Response(bytes, {
+      status: 200,
+      headers: { "content-type": "application/octet-stream", "content-length": String(bytes.length) },
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function cachedFetch(url, init) {
   const storage = cacheStorage();
   if (!storage) return resilientFetch(url, init);
@@ -82,6 +134,20 @@ export async function cachedFetch(url, init) {
     return resilientFetch(url, init);
   }
   if (request.method !== "GET" || !/^https?:/.test(request.url)) return resilientFetch(url, init);
+  const inlined = inlineResponse(request.url);
+  if (inlined) return inlined;
+  // index.html 的启动预取与主 bundle 并行在跑：同一个 URL 直接接管预取的响应体，
+  // 不重复下载，也不用等它落盘（写盘在后台跑）。
+  const pending = globalThis.__assetPrefetch?.[request.url];
+  if (pending) {
+    delete globalThis.__assetPrefetch[request.url];
+    try {
+      const prefetched = await pending;
+      if (prefetched) return prefetched;
+    } catch {
+      // 预取失败按未命中处理，下面照常走缓存 / 网络。
+    }
+  }
   let cache;
   try {
     cache = await storage.open(CACHE_NAME);
@@ -93,8 +159,9 @@ export async function cachedFetch(url, init) {
   const response = await resilientFetch(url, init);
   // 404（如 .gz 回退探测）与 HTML 错误页不入缓存。
   if (response.ok && !response.headers.get("content-type")?.includes("text/html")) {
+    // 同样放后台写：消费方马上开始读流，不被磁盘反压。
     try {
-      await cache.put(request, response.clone());
+      cache.put(request, response.clone()).catch(() => {});
     } catch {
       // 配额不足时放弃写入，本次响应仍正常返回。
     }
