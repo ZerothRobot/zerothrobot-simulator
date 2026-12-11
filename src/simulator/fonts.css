@@ -1,0 +1,12 @@
+/* 自托管字体（许可见 public/fonts/README.md）。全站像素体：
+   展示：Doto（拉丁与数字，点阵，可变字重 100–900）+ 缝合像素（汉字与符号点阵，OFL）；
+   正文与标签：缝合像素 12px 比例 / 12px 等宽；20 / 30px 的小标题走缝合像素 10px 的 2× / 3×。
+   像素体只声明一个字重文件、但把字重范围写成 100–900：浏览器就不会给它叠"伪粗体"
+   （伪粗体会把点阵糊成一团）。字号必须落在原生字号的整数倍上（见 ui/tokens.css 的排版令牌）。 */
+@font-face { font-family: "Doto"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/doto/doto-latin-variable.woff2") format("woff2"); }
+@font-face { font-family: "Fusion Pixel 12px"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/fusion-pixel/fusion-pixel-12px-zh_hans.woff2") format("woff2"); }
+@font-face { font-family: "Fusion Pixel 12px Mono"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/fusion-pixel/fusion-pixel-12px-mono-zh_hans.woff2") format("woff2"); }
+@font-face { font-family: "Fusion Pixel 10px"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/fusion-pixel/fusion-pixel-10px-zh_hans.woff2") format("woff2"); }
+@font-face { font-family: "Noto Sans SC"; font-style: normal; font-weight: 400 500; font-display: swap; src: url("/fonts/noto-sans-sc/noto-sans-sc-regular.woff2") format("woff2"); }
+@font-face { font-family: "Noto Sans SC"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/noto-sans-sc/noto-sans-sc-semibold.woff2") format("woff2"); }
+@font-face { font-family: "Noto Sans SC"; font-style: normal; font-weight: 700 800; font-display: swap; src: url("/fonts/noto-sans-sc/noto-sans-sc-bold.woff2") format("woff2"); }

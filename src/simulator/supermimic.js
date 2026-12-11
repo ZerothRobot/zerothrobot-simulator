@@ -6,6 +6,7 @@
  */
 
 import * as THREE from "three";
+import { tr } from "./i18n.js";
 
 export const SUPER_MIMIC_FRAME_SIZE = 55;
 export const SUPER_MIMIC_OBSERVATION_SIZE = 75;
@@ -21,12 +22,12 @@ const rotateInverse = (vector, quaternion) => new THREE.Vector3(...vector).apply
 export function parseMotionCatalog(source) {
   const catalog = typeof source === "string" ? JSON.parse(source) : source;
   if (catalog?.version !== 1 || catalog.robot !== "origo" || catalog.fps !== 50 || catalog.frameSize !== SUPER_MIMIC_FRAME_SIZE || !Array.isArray(catalog.clips) || !catalog.clips.length) {
-    throw new Error("SuperMimic 动作资产版本或机器人配置无效");
+    throw new Error(tr("SuperMimic 动作资产版本或机器人配置无效"));
   }
   const ids = new Set();
   const clips = catalog.clips.map((clip) => {
     if (!clip.id || !clip.title || ids.has(clip.id) || !Number.isInteger(clip.frames) || clip.frames < 2 || !Array.isArray(clip.data) || clip.data.length !== clip.frames * SUPER_MIMIC_FRAME_SIZE || !clip.data.every(Number.isFinite)) {
-      throw new Error(`SuperMimic 动作片段无效：${clip.id || "unknown"}`);
+      throw new Error(tr("SuperMimic 动作片段无效：{0}", clip.id || "unknown"));
     }
     ids.add(clip.id);
     return { ...clip, data: Float32Array.from(clip.data) };
@@ -72,14 +73,14 @@ function rootLocal(vector, rotation) {
   ];
 }
 
-export function buildSuperMimicGoal(clip, frameIndex, goalFrames = 10) {
+export function buildSuperMimicGoal(clip, frameIndex, goalFrames = 10, holdFinal = false) {
   const current = motionFrame(clip, frameIndex);
   const currentQuaternion = current.subarray(3, 7);
   const { cosine, sine } = yawProjection(currentQuaternion);
   const goal = new Float32Array(goalFrames * SUPER_MIMIC_GOAL_FRAME_SIZE);
   for (let horizon = 1; horizon <= goalFrames; horizon += 1) {
     const requestedFrame = frameIndex + horizon;
-    const referenceRecorded = requestedFrame < clip.frames;
+    const referenceRecorded = holdFinal || requestedFrame < clip.frames;
     const future = motionFrame(clip, requestedFrame);
     const offset = (horizon - 1) * SUPER_MIMIC_GOAL_FRAME_SIZE;
     const dx = future[0] - current[0], dy = future[1] - current[1], dz = future[2] - current[2];

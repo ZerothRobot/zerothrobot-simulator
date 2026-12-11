@@ -9,7 +9,7 @@
     页面尺寸就是出图比例（默认 2:1），所以取景不用再裁剪画布，机位完全可复现。
   -->
   <style>
-    html, body { background: #eef1ea; height: 100%; margin: 0; overflow: hidden; }
+    html, body { background: #14181c; height: 100%; margin: 0; overflow: hidden; }
     #stage { inset: 0; position: fixed; }
     #stage .scene-canvas { inset: 0; position: absolute; }
     #stage canvas { display: block; height: 100%; width: 100%; }
@@ -32,15 +32,17 @@ view.grid.visible = false;                      // 网格线进缩略图太脏
 // 卡片里不需要地面：一块干净的天光渐变比"地平线 + 网格"更像产品图。
 view.floor.visible = false;
 {
+  // 深色舞台 + 中心一点光：缩略图直接嵌进深色卡片，不再靠浅色底把机器人"框"出来。
   const canvas = document.createElement("canvas");
-  canvas.width = 2;
+  canvas.width = 256;
   canvas.height = 256;
   const context = canvas.getContext("2d");
-  const gradient = context.createLinearGradient(0, 0, 0, 256);
-  gradient.addColorStop(0, "#f9faf7");
-  gradient.addColorStop(1, "#e3e8e0");
+  const gradient = context.createRadialGradient(128, 132, 10, 128, 132, 200);
+  gradient.addColorStop(0, "#3b444d");
+  gradient.addColorStop(0.55, "#242a31");
+  gradient.addColorStop(1, "#14181c");
   context.fillStyle = gradient;
-  context.fillRect(0, 0, 2, 256);
+  context.fillRect(0, 0, 256, 256);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   view.scene.background = texture;
@@ -102,7 +104,7 @@ function frame(group) {
   return { camera: view.camera.position.toArray(), target: target.toArray(), span, distance, box: { min: box.min.toArray(), max: box.max.toArray() } };
 }
 
-const asset = await robotPackage(robotKey);
+const asset = await robotPackage(robotKey, undefined, params.get("scene") || undefined);
 const { group, nodes } = buildRobot(asset);
 applyStaticPose(asset, nodes);
 view.scene.add(group);
@@ -112,7 +114,8 @@ const initial = params.get("skin") || DEFAULT_APPEARANCE;
 const state = { ready: false, skin: null, framing: null };
 function apply(skinId) {
   const skin = skinOf(skinId);
-  applyAppearance(group, skin);
+  // 取景页固定用最高档（有环境贴图）：显式传给材质，工艺的反射强度才生效。
+  applyAppearance(group, skin, { environment: view.scene.environment });
   state.skin = skin.id;
   state.framing = frame(group);
   state.ready = true;

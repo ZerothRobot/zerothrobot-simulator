@@ -1,0 +1,115 @@
+/* ==========================================================================
+   基础层：复位、控件、焦点、通用原子
+   ========================================================================== */
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overscroll-behavior: none; }
+/* 微信 / 部分安卓浏览器会按系统字号放大正文，把顶栏和抽屉撑破：固定按 100% 排。 */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  background: var(--stage-0);
+  color: var(--text);
+  min-width: 320px;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* 像素体不需要连字与字距微调：optimizeLegibility 会给 12px 的点阵字做额外的字形处理，反而发糊。 */
+  text-rendering: optimizeSpeed;
+  /* 像素体只有正体一个字面：斜体 / 粗体一律不合成（合成的斜体会把点阵拉成锯齿）。 */
+  font-synthesis: none;
+  /* 手机与微信内置浏览器：整页是全幅舞台，不允许选字 / 长按菜单 / 点击高亮 / 双击缩放。
+     长按地面是"下目标"手势，iOS 与微信的长按菜单会直接把它抢走。 */
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+input, textarea, select { -webkit-user-select: auto; user-select: auto; }
+button, select, a, summary, [role="button"] { touch-action: manipulation; }
+:fullscreen { background: var(--stage-0); }
+:fullscreen #scene { height: 100vh; height: 100dvh; width: 100vw; }
+
+h1, h2, p, dl, dd { margin: 0; }
+button, select, input { font: inherit; color: inherit; }
+
+/* 按钮：平涂胶囊 + 一条发丝边，尺寸与字重统一由组件层覆盖 */
+button {
+  background: var(--raised);
+  border: 1px solid var(--hair-strong);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  font-size: 12px;
+  padding: .42rem .78rem;
+  transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease), opacity var(--dur-1) var(--ease), transform var(--dur-1) var(--ease),
+    box-shadow var(--dur-1) var(--ease);
+}
+button:hover:not(:disabled) { background: var(--raised-hover); border-color: var(--text-faint); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { cursor: wait; opacity: .45; }
+
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+select {
+  background: transparent;
+  border: 1px solid var(--hair-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 12px;
+  padding: .34rem .5rem;
+}
+
+/* 主行动按钮：实心浅青 + 深色字（官网主按钮的配色），全站只有"开始 / 暂停"和引导的"下一步"用 */
+button.primary,
+.transport > #start,
+.guide-next {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+button.primary:hover:not(:disabled),
+.transport > #start:hover:not(:disabled),
+.guide-next:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* 面板通用配方：近黑底 + 发丝边，不做内高光与外发光 */
+.task-card, .dock, .transport, .onboarding, .lens-panel, .motion-hud, .fall-hud,
+.selection-loader-card, .toast, .hud-pill, .virtual-joystick, .cmd-panel, .monitor-panel {
+  background: linear-gradient(180deg, var(--panel-top), var(--panel-bottom));
+  border: 1px solid var(--hair);
+  box-shadow: var(--shadow-panel);
+}
+
+/* 眉标：青色等宽、大写，前面一条短横线 —— 官网每个区块的"仪器标签" */
+.kicker, .task-kicker, .rail-kicker, .hero-kicker, .panel-kicker, .boot-mark,
+.play-head, .demo-kicker, .guide-step, .ch-kicker {
+  color: var(--accent);
+  font: 500 12px/14px var(--mono);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+.kicker::before, .task-kicker::before, .rail-kicker::before, .hero-kicker::before, .panel-kicker::before, .boot-mark::before,
+.play-head::before, .demo-kicker::before, .guide-step::before, .ch-kicker::before {
+  align-self: center;
+  background: currentColor;
+  content: "";
+  display: inline-block;
+  flex: 0 0 auto;
+  height: 1px;
+  margin-right: 8px;
+  vertical-align: middle;
+  width: 12px;
+}
+
+/* 等宽读数：数字等宽，避免跳字时抖动 */
+.clock, .osd, .lens-row output, .body-vel output, .command-settings output,
+.twist-item output, .action-values, .dev-row, .telemetry-summary, .task-stats dd {
+  font-variant-numeric: tabular-nums;
+}

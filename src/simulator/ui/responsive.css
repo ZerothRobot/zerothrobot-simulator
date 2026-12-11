@@ -1,0 +1,511 @@
+/* ==========================================================================
+   响应式：桌面三段式悬浮 / 移动端「舞台优先」
+   移动端只做三件事：把舞台还回去、让触控目标够大、别让面板盖住机器人。
+     顶栏一行：logo + 机型 / 策略 / 场景（状态只留一颗呼吸灯）
+     舞台左上：开始 / 暂停 + 进球 + 速度；右上：复位 / GitHub / 更多（低频操作收进菜单）
+     底部：左摇杆 + 右摇杆 + 页签；页签点开是底部抽屉（横屏贴右侧），
+           抽屉只占一半舞台，机器人被顶到看得见的那块区域中央
+   ========================================================================== */
+
+@media (max-width: 979px) {
+  /* 桌面那套（机型轨 / hero / 任务卡 / 右侧面板 / 主控条）全部收起；
+     主按钮与状态簇也搬走了（chrome.js），这里只是把它们腾空。 */
+  .robot-rail, .hero, .task-card, .transport, .dock,
+  .top-main-actions, .top-status .clock, .top-status .quality-control,
+  .brand-text, .reset-label { display: none; }
+
+  .top-bar {
+    align-items: center;
+    background: var(--panel-bottom);
+    border-bottom: 1px solid var(--hair);
+    gap: 8px;
+    grid-template-areas: "brand selectors status";
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    left: 0;
+    /* 刘海横屏与独立模式的状态栏：顶栏自己让出安全区。 */
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
+    position: absolute;
+    right: 0;
+    top: 0;
+  }
+  .brand { display: grid; gap: 0; grid-area: brand; height: 40px; place-items: center; width: 40px; }
+  .brand-logo { height: 26px; width: 26px; }
+  .top-selectors { flex-wrap: nowrap; gap: 6px; grid-area: selectors; min-width: 0; }
+  .top-selectors select {
+    -webkit-appearance: none;
+    appearance: none;
+    /* 原生箭头会自己在内容盒里占 ~24px，叠上 padding-right 后文字只剩一半宽。
+       关掉原生箭头、自己画一个，文字可用宽度才等于 clientWidth - padding。 */
+    background: var(--raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.2 3.6 5 6.4l2.8-2.8' fill='none' stroke='%2366738c' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 7px center / 10px 10px;
+    border-color: var(--hair-strong);
+    border-radius: var(--radius-sm);
+    flex: 1 1 0;
+    font-size: 12px;
+    font-weight: 600;
+    max-width: none;
+    min-height: 40px;
+    min-width: 0;
+    padding: 0 20px 0 8px;
+    text-overflow: ellipsis;
+  }
+  /* 策略名最长（"全身动作跟踪" 6 个字），其余两个短：多给策略一格宽度，
+     避免最长的选项在 390 宽下被硬裁掉（裁掉时没有省略号，看着像坏掉）。 */
+  #topSelectors #policy { flex: 1.25 1 0; }
+  /* 场景下拉在窄屏并入顶栏配置行：外框去掉，只留下拉本身，和机型 / 策略同一套外观。
+     display: contents 让 select 直接当顶栏的 flex 子项（等宽三列），字号压 0 藏掉「场景」二字。 */
+  .top-selectors .scene-quick { display: contents; font-size: 0; }
+  .top-selectors .scene-quick select { font-size: 12px; }
+  /* 引擎状态只留呼吸灯：字压到 0，::before 的圆点不受影响。 */
+  .top-status { align-items: center; display: flex; grid-area: status; }
+  .top-status .pill { font-size: 0; gap: 0; }
+  .top-status .pill::before { height: 7px; width: 7px; }
+
+  /* ---------- 舞台浮层：左上主控 / 右上图标 ---------- */
+  .hud-tl { left: max(10px, env(safe-area-inset-left)); top: calc(var(--hud-top) - 25px); }
+  .hud-tr { gap: 6px; right: max(10px, env(safe-area-inset-right)); top: calc(var(--hud-top) - 25px); }
+  .hud-tl .hud-row { gap: 6px; }
+  .hud-pill { font-size: 12px; min-height: 40px; padding: 0 .7rem; }
+  .hud-icon { height: 40px; width: 40px; }
+  /* 右上图标行只留三枚：复位 / GitHub / 更多。GitHub 是这个站的目的（宣传 + 生态），
+     常驻第一层，不许被别的图标挤进「更多」；全屏并进「更多」。 */
+  #hudIcons > .gh-link {
+    background: var(--panel-flat);
+    border-color: var(--hair-strong);
+    height: 40px;
+    width: 40px;
+  }
+  #hudIcons > .gh-link .github-mark { flex: 0 0 auto; height: 18px; width: 18px; }
+  .hud-tl .hud-row > #start {
+    border-radius: var(--radius-pill);
+    font-size: 12px;
+    font-weight: 700;
+    min-height: 40px;
+    min-width: 76px;
+    padding: 0 14px;
+  }
+  .hud-bl, .hud-br { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 10px); }
+  .hud-bl { left: max(10px, env(safe-area-inset-left)); }
+  .hud-br { right: max(10px, env(safe-area-inset-right)); }
+  /* 视角下拉并进药丸里：药丸自己当外框，下拉只留原生箭头，整条 40px 都是可点区域。 */
+  .hud-bl select, .hud-br select {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    font-size: 12px;
+    min-height: 40px;
+    padding: 0 1.5rem 0 .1rem;
+  }
+
+  .osd { bottom: calc(var(--tabs-h) + 10px); left: 50%; transform: translateX(-50%); }
+  /* 提示条别压在摇杆上：站到摇杆顶边之上。 */
+  .toast { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 20px); }
+  .onboarding { left: auto; right: max(12px, env(safe-area-inset-right)); top: calc(var(--hud-top) - 25px); }
+  /* 摇杆必须站在底部页签上面：--tabs-h 是页签实测高度（含安全区）。 */
+  .virtual-joystick {
+    background: none;
+    border: 0;
+    bottom: calc(var(--tabs-h, 0px) + max(8px, env(safe-area-inset-bottom)));
+    box-shadow: none;
+    gap: 6px;
+    min-width: 0;
+    padding: 0;
+    width: min(164px, calc((100vw - 24px) / 2));
+  }
+  /* 卡片外框去掉后，标签行自己做成一枚小胶囊：左边是「移动 / 转向」，右边是实时读数。
+     读数必须一行放完（"vx -0.00 · vy -0.00" 最长 19 字符），所以容器给到 176px、
+     字号压到 10px，再加 nowrap 兜底 —— 折行会把两个摇杆的标签行顶成不等高。 */
+  .virtual-joystick { width: min(176px, calc((100vw - 20px) / 2)); }
+  .joystick-label {
+    background: var(--panel-bottom);
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--radius-pill);
+    box-shadow: var(--shadow);
+    gap: 6px;
+    justify-content: space-between;
+    overflow: hidden;
+    padding: 5px 9px;
+    white-space: nowrap;
+  }
+  .joystick-label strong { font: 700 20px/20px var(--display-10); }
+  .joystick-label output { background: none; border-radius: 0; color: var(--accent); font: 400 12px/12px var(--mono); overflow: hidden; padding: 0; text-align: right; text-overflow: ellipsis; width: auto; }
+  /* 圆盘直接压在舞台上：补一圈外阴影，浅色主题下也能从地面里跳出来。 */
+  .joystick-base { box-shadow: inset 0 0 0 8px var(--raised), 0 10px 28px #00000080; }
+  .joystick-left { left: max(10px, env(safe-area-inset-left)); }
+  .joystick-right { right: max(10px, env(safe-area-inset-right)); }
+  .scene-quality { display: none; }
+
+  /* 抽屉打开时「输入 / 视角」药丸与摇杆都让位：抽屉底边正好压在它们身上，
+     而抽屉里的参数改完就能在舞台上看到效果，不需要摇杆。
+     顶部的开始 / 进球 / 速度与右上图标必须留着：抽屉只占下半屏，
+     调参数时照样要能暂停、要看比分（横屏抽屉贴右侧时图标行会被盖住，另行收起）。 */
+  #scene.drawer-open .hud-bl, #scene.drawer-open .hud-br,
+  #scene.drawer-open .virtual-joystick { display: none; }
+  /* 引导卡在窄屏是通栏的，和右上图标行抢同一条带：引导期间收起图标与药丸（五个任务都用不到）。 */
+  #scene.onboarding-open #hudIcons { display: none; }
+  #scene.onboarding-open .hud-bl, #scene.onboarding-open .hud-br { display: none; }
+  #scene.onboarding-open .hud-tl .hud-row { display: none; }
+  /* 对比视图（动作跟踪）原来从 76px 起，窄屏顶栏更高会被压掉一截：跟到图标行下面。 */
+  #scene.comparison-active .comparison-views { inset: calc(var(--hud-top, 132px) + 19px) 0 0; }
+}
+
+/* 竖屏手机：提示条再往上抬一截。摇杆顶边之上还站着「输入 / 视角」药丸，
+   只抬到摇杆顶边会正好压在药丸身上。横屏舞台太矮，保持原位。 */
+@media (max-width: 979px) and (min-height: 481px) {
+  .toast { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 62px); }
+}
+
+@media (max-width: 890px) {
+  .osd { display: none !important; }
+}
+
+/* ---------- 「更多」菜单：低频操作的收纳箱 ---------- */
+@media (max-width: 979px) {
+  .more-button { display: inline-flex; }
+  .more-menu {
+    background: var(--panel-bottom);
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-panel);
+    display: grid;
+    gap: 4px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 8px;
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    width: min(304px, calc(100vw - 20px));
+    z-index: 7;
+  }
+  .more-menu[hidden] { display: none; }
+  .more-menu:not([hidden]) { animation: menu-pop .16s ease-out; transform-origin: top right; }
+  @keyframes menu-pop { from { opacity: 0; transform: translateY(-6px) scale(.97); } to { opacity: 1; transform: none; } }
+  .more-menu > button, .more-menu > a {
+    align-items: center;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    box-shadow: none;
+    color: var(--text-dim);
+    display: grid;
+    font-family: var(--px-10);
+    font-size: 20px;
+    gap: 5px;
+    height: auto;
+    justify-items: center;
+    min-height: 58px;
+    padding: 8px 2px 6px;
+    text-decoration: none;
+    width: auto;
+  }
+  .more-menu > button:hover:not(:disabled), .more-menu > a:hover { background: var(--raised); color: var(--text); }
+  .more-menu > button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  /* 声音按钮在图标行里是"按下=有底板"，搬进菜单后底板会变成一格突兀的灰卡：
+     菜单里统一用青色表示开启（选择器要压过 #hudSound[aria-pressed] 的 id 权重）。 */
+  .more-menu > #hudSound[aria-pressed="true"] { background: transparent; border-color: transparent; box-shadow: none; color: var(--accent); }
+  .more-menu > #hudSound[aria-pressed="true"]::after { color: var(--accent); }
+  /* 标签走 data-label：fullscreen 的文字内容由 JS 改写（⛶ / ⤡），不能塞子节点。 */
+  .more-menu > button::after, .more-menu > a::after {
+    color: var(--text-dim);
+    content: attr(data-label);
+    font: 500 12px/14px var(--px-12);
+    letter-spacing: 0px;
+  }
+  .more-menu .manual-ic { display: block; height: 18px; width: 18px; }
+  .more-menu .manual-text { display: none; }
+  .more-menu .reset-action { background: transparent; border-color: transparent; box-shadow: none; height: auto; min-height: 58px; padding: 8px 2px 6px; }
+  .more-menu .quality-control {
+    align-items: center;
+    border-top: 1px solid var(--hair);
+    color: var(--text-faint);
+    display: flex;
+    font: 500 12px/14px var(--mono);
+    gap: 8px;
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    letter-spacing: 1px;
+    margin-top: 4px;
+    padding: 8px 4px 2px;
+    text-transform: uppercase;
+  }
+  .more-menu .quality-control select {
+    background: var(--raised);
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font: 600 12px/14px var(--px-12);
+    letter-spacing: 0;
+    min-height: 40px;
+    padding: 0 1.5rem 0 .5rem;
+    text-transform: none;
+  }
+}
+
+/* ---------- 底部页签：图标 + 文字，激活态一条青色光带 ---------- */
+@media (max-width: 979px) {
+  .setup-tabs button {
+    flex-direction: column;
+    font-size: 12px;
+    gap: 3px;
+    letter-spacing: 0px;
+    min-height: 50px;
+    padding: 6px 2px 5px;
+  }
+  .setup-tabs button svg { fill: none; height: 19px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; width: 19px; }
+  .setup-tabs button.on { background: var(--accent-soft); color: var(--text); }
+  .setup-tabs button.on svg { color: var(--accent); }
+  .setup-tabs button.on::after { background: var(--accent); bottom: 3px; content: ""; height: 2px; left: 32%; position: absolute; right: 32%; width: auto; }
+}
+
+/* ---------- 底部抽屉（竖屏）/ 右侧抽屉（横屏） ---------- */
+@media (max-width: 979px) {
+  .setup-drawer {
+    border-radius: 28px 28px 0 0;
+    border-top: 1px solid var(--hair-strong);
+    bottom: var(--tabs-h, 0px);
+    box-shadow: 0 -18px 50px #000000a6;
+    display: flex;
+    flex-direction: column;
+    height: min(46dvh, 400px);
+    left: 0;
+    right: 0;
+    z-index: 5;
+  }
+  .setup-drawer[hidden] { display: none; }
+  /* 抽屉是"打开"而不是"切换"：给一个短促的上滑，别让半屏面板凭空出现。
+     只动 transform / opacity，不触发重排，抽屉高度测量（syncStageInset）也不受影响。 */
+  .setup-drawer:not([hidden]) { animation: sheet-rise .24s cubic-bezier(.2, .8, .2, 1); }
+  @keyframes sheet-rise { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
+  .sheet-head {
+    align-items: center;
+    display: grid;
+    flex: 0 0 auto;
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
+    padding: 6px 8px 2px;
+    /* 头部是拖拽收起的手势区（见 main.js）：不让浏览器把下拉当成滚动。 */
+    touch-action: none;
+  }
+  .sheet-grip { background: var(--hair-strong); border-radius: var(--radius-pill); grid-column: 1 / -1; height: 4px; justify-self: center; margin-bottom: 2px; width: 38px; }
+  .sheet-title { font: 700 20px/20px var(--display-10); grid-column: 2; text-align: center; }
+  .sheet-close {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 50%;
+    box-shadow: none;
+    color: var(--text-dim);
+    display: inline-flex;
+    font-family: var(--px-10);
+    font-size: 20px;
+    grid-column: 3;
+    height: 40px;
+    justify-content: center;
+    justify-self: end;
+    padding: 0;
+    width: 40px;
+  }
+  .sheet-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 4px max(14px, env(safe-area-inset-right)) 14px max(14px, env(safe-area-inset-left));
+    -webkit-overflow-scrolling: touch;
+  }
+  .setup-drawer .lib { gap: 10px; }
+  .setup-drawer .lib-head { display: none; }
+  .setup-drawer #appearanceCards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .setup-drawer #appearanceCards .swatch { height: 88px; }
+  /* 抽屉里的可点元素统一抬到 40px：原生滑块默认只有 16px 高，手指基本点不准。 */
+  .setup-drawer input[type="range"] { height: 40px; }
+  .setup-drawer .ch-go, .setup-drawer .show-chip { min-height: 40px; }
+}
+
+/* ---------- 窄竖屏 ---------- */
+@media (max-width: 560px) {
+  #scene { height: 100vh; height: 100dvh; min-height: 360px; }
+  .top-bar { gap: 6px; padding: max(7px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 7px max(8px, env(safe-area-inset-left)); }
+  .top-selectors { gap: 5px; }
+  .top-selectors select { font-size: 12px; padding: 0 20px 0 8px; }
+  .virtual-joystick { gap: 5px; width: min(164px, calc((100vw - 24px) / 2)); }
+  .joystick-base { height: clamp(92px, 27vw, 112px); width: clamp(92px, 27vw, 112px); }
+  .joystick-knob { height: 40px; width: 40px; }
+  .onboarding { left: max(8px, env(safe-area-inset-left)); max-width: none; padding: 14px; right: max(8px, env(safe-area-inset-right)); top: calc(var(--hud-top) - 25px); width: auto; }
+  .onboarding h2 { font-family: var(--display-10); font-size: 20px; margin: 10px 0 6px; }
+  .guide-description { font-size: 12px; line-height: 20px; min-height: 0; }
+  .guide-progress { margin-top: 12px; }
+  .guide-actions { margin-top: 12px; }
+  .guide-footer { margin-top: 12px; padding-top: 10px; }
+  /* 矮竖屏（320×568 这类）：卡太高就自己滚，别把舞台整块吃掉。 */
+  .onboarding { max-height: calc(100vh - var(--hud-top, 132px) - 12px); max-height: calc(100dvh - var(--hud-top, 132px) - 12px); overflow: auto; }
+}
+
+/* 极窄（320 宽）：三个下拉还挤得下，页签文字压到 10.5px。 */
+@media (max-width: 380px) {
+  .top-bar { gap: 5px; }
+  .top-selectors { gap: 4px; }
+  .top-selectors select { font-size: 12px; padding: 0 18px 0 6px; }
+  .top-selectors .scene-quick select { font-size: 12px; }
+  .setup-tabs button { font-size: 12px; }
+  .hud-tl .hud-row > #start { min-width: 64px; padding: 0 10px; }
+}
+
+/* 矮屏（手机横屏 / 小屏）：舞台不再保底 420，摇杆压到最紧。 */
+@media (max-width: 979px) and (max-height: 620px) {
+  #scene { min-height: 0; }
+  .virtual-joystick { bottom: calc(var(--tabs-h, 0px) + max(6px, env(safe-area-inset-bottom))); gap: 4px; }
+  .joystick-base { height: 84px; width: 84px; }
+  .joystick-knob { height: 32px; width: 32px; }
+}
+
+/* ---------- 手机横屏：高度只有 375–430，顶栏压成一行，把舞台让出来 ---------- */
+@media (max-width: 979px) and (max-height: 480px) {
+  .top-bar {
+    gap: 6px 10px;
+    padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left));
+  }
+  .brand-logo { height: 24px; width: 24px; }
+  .top-selectors { flex: 1 1 auto; flex-wrap: nowrap; gap: 6px; min-width: 0; }
+  .top-selectors select { flex: 1 1 0; font-size: 12px; max-width: 150px; min-width: 0; min-height: 40px; padding: 0 20px 0 6px; }
+  /* 动作跟随策略：横屏同样要给动作选择留一格（原先整条藏掉，桌面端补胶囊后这里也补上）。
+     四个下拉都按 flex 1 1 0 收缩，窄横屏靠下面的极窄规则再压一档。 */
+  .setup-tabs button { flex-direction: row; gap: 6px; min-height: 40px; padding: 4px 2px; }
+  .setup-tabs button svg { height: 16px; width: 16px; }
+  /* 抽屉贴右侧：竖屏那套 bottom/height 全作废，改成从顶栏底下到页签顶上的右侧竖条。 */
+  .setup-drawer {
+    border-left: 1px solid var(--hair-strong);
+    border-radius: 16px 0 0 16px;
+    border-top: 0;
+    bottom: var(--tabs-h, 0px);
+    box-shadow: -18px 0 50px #000000a6;
+    height: auto;
+    left: auto;
+    right: 0;
+    top: calc(var(--hud-top, 56px) - 35px);
+    width: min(330px, 42vw);
+  }
+  .setup-drawer:not([hidden]) { animation-name: sheet-slide; }
+  @keyframes sheet-slide { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+  .setup-drawer #appearanceCards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .setup-drawer #appearanceCards .swatch { height: 62px; }
+  /* 横屏抽屉贴右侧，正好盖住右上图标行：抽屉打开时收起（开始 / 进球 / 速度在左上，不受影响）。 */
+  #scene.drawer-open #hudIcons { display: none; }
+  /* 引导卡：横屏压成贴左上的两行横条（任务号 · 标题 · 关闭 / 说明 · 按钮）——
+     实测居中 557×120 的卡片会盖住机器人头顶（约 165 起），两行条只有 ~72 高，落在顶栏和机器人之间；
+     贴左而不是居中，是因为横屏抽屉占右侧（min(330px, 42vw)），抽屉打开时卡片按抽屉宽度收窄，绝不压抽屉。 */
+  .onboarding {
+    align-items: center;
+    column-gap: 10px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    left: max(12px, env(safe-area-inset-left));
+    /* 640 而不是 560：线上字体比本地略宽，560 时欢迎卡说明会折成三行（实测 85 高、底边 141 正好贴机器人头顶），
+       640 给说明留 368px，两行就够（72 高、底边 128）。 */
+    max-width: min(640px, calc(100vw - 24px));
+    /* 右侧留 48px 给绝对定位的关闭按钮：否则它的 40px 触控区会压在"下一步"右上角上。 */
+    padding: 6px 48px 6px 12px;
+    right: auto;
+    row-gap: 4px;
+    top: calc(var(--hud-top) - 32px);
+    transform: none;
+  }
+  #scene.drawer-open .onboarding { max-width: calc(100vw - min(330px, 42vw) - 36px); }
+  .guide-heading { display: contents; }
+  .guide-step { grid-column: 1; grid-row: 1; white-space: nowrap; }
+  /* 关闭按钮绝对定位在右上角：不占第一行的高度，横条才能压到 ~70px（实测 98px 时卡片底边仍切到机器人头顶）。 */
+  .guide-close { position: absolute; right: 4px; top: 4px; }
+  .onboarding h2 { font-family: var(--display-10); font-size: 20px; grid-column: 2; grid-row: 1; margin: 0; }
+  .guide-description { font-size: 12px; grid-column: 1 / 3; grid-row: 2; line-height: 16px; min-height: 0; }
+  .guide-progress { display: none; }
+  .guide-actions, .guide-footer {
+    align-self: center;
+    border: 0;
+    flex-direction: row;
+    gap: 6px;
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: end;
+    margin: 0;
+    padding: 0;
+  }
+  .guide-actions button, .guide-footer button { min-height: 36px; padding: .35rem .8rem; white-space: nowrap; }
+  .guide-footer > div { flex-direction: row; gap: 6px; }
+  /* 关闭按钮已经能跳过引导，横条里不再重复放"跳过"；进度点也省掉，任务号已经写着 01 / 05。 */
+  .guide-skip { display: none; }
+}
+
+/* 矮竖屏（320x568 / 360x640 这类）：舞台只剩 400 出头，卡片按常规高度摆会把机器人整只盖住
+   （实测 320x568 欢迎卡 236 高，机器人全在卡片后面）。这里压到最紧：进度点省掉（任务号已写 01 / 05），
+   标题和说明降一档；按钮仍是 40px 触控目标。min-height 481 是为了不碰横屏那套两行横条。 */
+@media (max-width: 979px) and (min-height: 481px) and (max-height: 700px) {
+  .onboarding { padding: 12px 14px; }
+  .onboarding h2 { font-family: var(--display-10); font-size: 20px; margin: 6px 0 4px; }
+  .guide-description { font-size: 12px; line-height: 18px; }
+  .guide-progress { display: none; }
+  .guide-actions, .guide-footer { margin-top: 10px; }
+  .guide-footer { padding-top: 8px; }
+}
+
+/* 极窄横屏（667×375 这类）：状态胶囊让位，机型 / 策略 / 场景 优先。 */
+@media (max-width: 740px) and (max-height: 480px) {
+  .top-status { display: none; }
+  .top-selectors select { padding: 0 1.25rem 0 .4rem; }
+}
+
+/* ---------- 桌面端：三段式悬浮布局 ---------- */
+@media (min-width: 980px) {
+  .setup-tabs, .setup-drawer, .more-button, .more-menu,
+  .top-selectors, .top-main-actions, .sheet-head { display: none; }
+}
+
+@media (min-width: 980px) and (max-width: 1279px) {
+  .task-card { width: min(380px, 100%); }
+  .task-stats, .task-model { display: none; }
+  .dock { width: 304px; }
+  .hero-name { font-size: clamp(2.6rem, 4.6vw, 3.6rem); }
+  .top-manual { font-size: 0; gap: 0; padding: 0; width: 32px; }
+  .top-manual::before { content: "?"; font-size: 12px; }
+  /* 主控条居中，OSD 收窄留出间隙 */
+  .osd { font-size: 12px; letter-spacing: 1px; }
+  .osd span { padding: 0 9px; }
+  .transport { gap: 3px; padding: 5px; }
+  .transport .hud-pill { padding: 0 7px; }
+  .transport .hud-br { margin-left: 2px; padding-left: 10px; }
+  .transport > #start { min-width: 68px; padding: 0 14px; }
+  .transport .reset-action { padding: 0 10px; }
+  /* 触屏平板：摇杆与 OSD / hero 抢左下角。摇杆收紧，OSD 让位（遥测在「遥测」页签里），
+     hero 抬到摇杆上方。 */
+  .virtual-joystick { bottom: max(16px, env(safe-area-inset-bottom)); gap: 6px; min-width: 0; padding: 8px 10px; width: 152px; }
+  .joystick-base { height: 92px; width: 92px; }
+  .joystick-knob { height: 34px; width: 34px; }
+  .joystick-left { left: max(16px, env(safe-area-inset-left)); }
+  .joystick-right { right: max(16px, env(safe-area-inset-right)); }
+}
+
+/* 触屏设备（摇杆出现）上，左下角原本是 OSD + hero 的位置：OSD 让位，hero 抬到摇杆上方。 */
+@media (min-width: 980px) {
+  body[data-touch="true"] .osd { display: none; }
+  body[data-touch="true"] .hero { bottom: calc(var(--joy-h, 0px) + 44px); max-width: min(320px, 30vw); }
+  body[data-touch="true"] .hero-kicker { display: none; }
+  body[data-touch="true"] .hero-name { font-size: clamp(1.8rem, 3vw, 2.6rem); }
+}
+
+/* 桌面宽度的触屏机（翻转本 / 二合一 / 带触屏的显示器）：鼠标用户 34px 的图标够用，
+   手指不够。data-touch 由最近一次输入决定 —— 插上鼠标就自动回到紧凑尺寸。 */
+@media (min-width: 980px) {
+  body[data-touch="true"] .hud-icon { height: 40px; width: 40px; }
+  body[data-touch="true"] .brand { min-height: 40px; }
+  body[data-touch="true"] .top-manual,
+  body[data-touch="true"] .gh-link { min-height: 40px; min-width: 40px; }
+  body[data-touch="true"] .rail-item { min-height: 44px; }
+  body[data-touch="true"] .panel-tabs button { min-height: 40px; }
+  body[data-touch="true"] .panel-toggle { min-height: 40px; min-width: 40px; }
+  body[data-touch="true"] .hud-pill { min-height: 40px; }
+  body[data-touch="true"] .transport .hud-bl select,
+  body[data-touch="true"] .transport .hud-br select { min-height: 40px; }
+  body[data-touch="true"] .transport > #start,
+  body[data-touch="true"] .transport .reset-action { min-height: 40px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

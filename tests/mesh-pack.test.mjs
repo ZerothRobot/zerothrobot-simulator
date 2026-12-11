@@ -1,8 +1,9 @@
 // Copyright (c) 2026-2027 zh
 /**
  * 内容：
- *    校验索引化网格包（meshes.bin，OMSH v2）与原始 STL 的几何一致性：索引逐位无损、
- *    顶点 int16 量化误差在一个量化步长内，并校验物理 MJCF 的视觉网格剥离。
+ *    校验索引化网格包（meshes.bin，OMSH v2）与原始 STL 的几何契约：打包顶点全部取自
+ *    原 STL（int16 量化误差在一个步长内）、索引合法、降面只减不增且表面积守恒，
+ *    并校验物理 MJCF 的视觉网格剥离。
  *    网格包由 npm run assets:compress（scripts/pack-meshes.mjs）生成。
  */
 
@@ -19,6 +20,11 @@ const ROBOTS = [
   { key: "origo", mjcf: "origo.xml" },
   { key: "m1_edu", mjcf: "m1_edu.xml" },
 ];
+
+// 与 scripts/pack-meshes.mjs 的 RENDER_MIN_TRIANGLES 保持一致：≤2000 面的网格不降面。
+const RENDER_MIN_TRIANGLES = 2000;
+const AREA_GAIN_TOLERANCE = 0.02;
+const AREA_LOSS_TOLERANCE = 0.15;
 
 const robotDirectory = (key) => new URL(`../public/robot/${key}/`, import.meta.url);
 
@@ -51,6 +57,45 @@ function maxSpan(positions) {
   return Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
 }
 
+/** 原顶点按 x 排序后的索引表，配合二分把"邻域内找原顶点"压到 O(log n)。 */
+function sourceVerticesByX(positions) {
+  const order = new Array(positions.length / 3);
+  for (let i = 0; i < order.length; i += 1) order[i] = i;
+  order.sort((a, b) => positions[a * 3] - positions[b * 3]);
+  return order;
+}
+
+function hasSourceVertex(positions, order, x, y, z, bound) {
+  let low = 0;
+  let high = order.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (positions[order[middle] * 3] < x - bound) low = middle + 1;
+    else high = middle;
+  }
+  for (let i = low; i < order.length; i += 1) {
+    const vertex = order[i] * 3;
+    if (positions[vertex] > x + bound) break;
+    if (Math.abs(positions[vertex + 1] - y) <= bound && Math.abs(positions[vertex + 2] - z) <= bound) return true;
+  }
+  return false;
+}
+
+/** 三角形汤（indices 为 null）或索引化网格的表面积。 */
+function areaOf(positions, indices) {
+  const corners = indices ? indices.length : positions.length / 3;
+  let total = 0;
+  for (let corner = 0; corner < corners; corner += 3) {
+    const a = (indices ? indices[corner] : corner) * 3;
+    const b = (indices ? indices[corner + 1] : corner + 1) * 3;
+    const c = (indices ? indices[corner + 2] : corner + 2) * 3;
+    const ux = positions[b] - positions[a], uy = positions[b + 1] - positions[a + 1], uz = positions[b + 2] - positions[a + 2];
+    const vx = positions[c] - positions[a], vy = positions[c + 1] - positions[a + 1], vz = positions[c + 2] - positions[a + 2];
+    total += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+  }
+  return total;
+}
+
 for (const { key, mjcf } of ROBOTS) {
   test(`${key}：网格包覆盖 MJCF 声明的全部网格`, async () => {
     const xml = readFileSync(new URL(mjcf, robotDirectory(key)), "utf8");
@@ -60,31 +105,57 @@ for (const { key, mjcf } of ROBOTS) {
     for (const { name } of declared) assert.ok(pack.has(name), `网格包缺少 ${name}`);
   });
 
-  test(`${key}：网格包索引逐位无损、顶点量化误差在步长内`, async () => {
+  test(`${key}：网格包顶点全部取自原 STL、索引合法、降面只减不增`, async () => {
     const xml = readFileSync(new URL(mjcf, robotDirectory(key)), "utf8");
     const pack = await loadPack(key);
     let triangles = 0;
+    let sourceTriangles = 0;
     for (const { name, file } of meshDeclarations(xml)) {
       const stl = readStl(new Uint8Array(readFileSync(new URL(file, robotDirectory(key)))));
       const mesh = pack.get(name);
-      assert.equal(mesh.triangles, stl.count, `${name} 三角形数不符`);
+      // 降面只做减法：面数不超过原 STL；≤2000 面的小件原样保留，大的不跌破下限
+      // （meshoptimizer 凑够目标面数后可能再合并一簇，实测 2100 -> 1994，故留 10% 余量）。
+      if (stl.count <= RENDER_MIN_TRIANGLES) {
+        assert.equal(mesh.triangles, stl.count, `${name} 只有 ${stl.count} 面，不应降面`);
+      } else {
+        assert.ok(mesh.triangles <= stl.count, `${name} 面数 ${mesh.triangles} 不应超过 STL 的 ${stl.count}`);
+        assert.ok(
+          mesh.triangles >= RENDER_MIN_TRIANGLES * 0.9,
+          `${name} 面数 ${mesh.triangles} 跌破下限 ${RENDER_MIN_TRIANGLES}`,
+        );
+      }
+      // 简化只挑已有顶点（meshoptimizer 不挪动顶点），所以每个打包顶点都必须落在
+      // 原 STL 某个顶点的量化步长邻域里：不凭空造点，也不会把顶点挪出包围盒。
       const bound = maxSpan(stl.positions) / 65535 + 1e-9;
-      // 索引只是换了一种存放方式，必须逐位无损；顶点经 int16 量化，误差限于一个量化步长。
-      for (let corner = 0; corner < stl.count * 3; corner += 1) {
-        const index = mesh.indices[corner];
-        for (let axis = 0; axis < 3; axis += 1) {
-          const error = Math.abs(mesh.positions[index * 3 + axis] - stl.positions[corner * 3 + axis]);
-          assert.ok(error <= bound, `${name} 第 ${corner} 个角点第 ${axis} 分量误差 ${error} 超出量化步长 ${bound}`);
-        }
+      const order = sourceVerticesByX(stl.positions);
+      const vertexCount = mesh.positions.length / 3;
+      for (let vertex = 0; vertex < vertexCount; vertex += 1) {
+        const x = mesh.positions[vertex * 3];
+        const y = mesh.positions[vertex * 3 + 1];
+        const z = mesh.positions[vertex * 3 + 2];
+        assert.ok(
+          hasSourceVertex(stl.positions, order, x, y, z, bound),
+          `${name} 第 ${vertex} 个顶点 (${x}, ${y}, ${z}) 不在原 STL 顶点表内`,
+        );
       }
       assert.equal(mesh.positions.length % 3, 0, "顶点表应为 3 的倍数");
-      const vertexCount = mesh.positions.length / 3;
       for (let index = 0; index < mesh.indices.length; index += 1) {
         assert.ok(mesh.indices[index] < vertexCount, `${name} 索引越界`);
       }
+      // 表面积守恒：降面把表面削掉一块或拉出跨缝长条时面积会明显跑偏。
+      // 方向不对称：细碎特征（螺纹、散热槽）被抹平会掉面积，实测最多 -11%；
+      // 面积变大才是"三角形横跨缝隙"的信号，实测最多 +0.13%，所以给更严的 2%。
+      const sourceArea = areaOf(stl.positions, null);
+      const packedArea = areaOf(mesh.positions, mesh.indices);
+      const delta = (packedArea - sourceArea) / sourceArea;
+      assert.ok(delta <= AREA_GAIN_TOLERANCE, `${name} 表面积增大 ${(delta * 100).toFixed(2)}% 超过 ${AREA_GAIN_TOLERANCE * 100}%`);
+      assert.ok(delta >= -AREA_LOSS_TOLERANCE, `${name} 表面积减少 ${(-delta * 100).toFixed(2)}% 超过 ${AREA_LOSS_TOLERANCE * 100}%`);
       triangles += mesh.triangles;
+      sourceTriangles += stl.count;
     }
     assert.ok(triangles > 0);
+    // 兜底：整包降面后至少还剩 5% 的面，防止误差上限被调坏后把机器人削成纸片。
+    assert.ok(triangles >= sourceTriangles * 0.05, `整包面数 ${triangles} / ${sourceTriangles} 低于 5%`);
   });
 }
 

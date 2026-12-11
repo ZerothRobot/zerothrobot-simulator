@@ -1,0 +1,101 @@
+/* ==========================================================================
+   左上机型轨 + 左下 hero
+   ========================================================================== */
+
+.robot-rail { left: 24px; position: absolute; top: 104px; width: 268px; z-index: 4; }
+.rail-kicker { display: flex; gap: 8px; margin-bottom: 10px; }
+.rail-kicker output { color: var(--text-faint); }
+.rail-switch { counter-reset: rail; display: grid; }
+
+/* 机型行：官网"01–05 点阵编号 + 发丝线"的列表。编号由 CSS 计数器生成，不动 DOM。 */
+.rail-switch .rail-item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  color: var(--text-dim);
+  column-gap: 12px;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  padding: 9px 14px;
+  text-align: left;
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease), padding var(--dur-2) var(--ease);
+  width: 100%;
+}
+.rail-switch .rail-item + .rail-item { border-top: 1px solid var(--hair); }
+.rail-switch .rail-item::before {
+  color: var(--text-faint);
+  content: counter(rail, decimal-leading-zero);
+  counter-increment: rail;
+  font: 900 12px/12px var(--mono);
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+.rail-switch .rail-item b { color: inherit; font: 700 20px/22px var(--display-10); grid-column: 2; }
+.rail-switch .rail-item i { color: var(--text-faint); font: 400 12px/14px var(--mono); font-style: normal; grid-column: 2; white-space: nowrap; }
+.rail-switch .rail-item:hover { background: #ffffff0a; color: var(--text); }
+.rail-switch .rail-item.sel {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--text);
+  padding-left: 18px;
+}
+.rail-switch .rail-item.sel::before { color: var(--accent); }
+.rail-switch .rail-item.sel b { font-family: var(--display); font-size: 24px; font-weight: 900; }
+.rail-switch .rail-item.sel i { color: var(--text-dim); }
+
+/* ---------- 左下 hero：超大机型名 + 策略胶囊 ---------- */
+.hero { bottom: 54px; left: 24px; max-width: min(480px, 42vw); pointer-events: none; position: absolute; z-index: 4; }
+/* 垫底：hero 直接压在 3D 画面上，草地是亮绿色：没有这层底，浅色主题里的青色眉标与等宽小字就读不清。
+   只垫底色，不叠点阵（点阵压在草地上又碎又脏），底色用二维遮罩：左下角实、向上与向右淡出，没有硬边。 */
+.hero::before {
+  background: var(--hero-plate);
+  bottom: -54px;
+  content: "";
+  left: -24px;
+  -webkit-mask-composite: source-in;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 34%, transparent 94%), linear-gradient(180deg, transparent 0%, #000 46%, #000 100%);
+  mask-composite: intersect;
+  mask-image: linear-gradient(90deg, #000 0%, #000 34%, transparent 94%), linear-gradient(180deg, transparent 0%, #000 46%, #000 100%);
+  position: absolute;
+  right: -180px;
+  top: -140px;
+  z-index: -1;
+}
+.hero-kicker { margin-bottom: 12px; }
+.hero-name {
+  font: 900 clamp(3.4rem, 6.2vw, 6.4rem)/.9 var(--display);
+  letter-spacing: -.02em;
+  text-transform: uppercase;
+}
+.hero-meta { color: var(--text-dim); font: 400 12px/20px var(--mono); margin-top: 14px; }
+.hero-policies { margin-top: 20px; pointer-events: auto; }
+.hero-policies .rail-kicker { margin-bottom: 10px; }
+/* 跟踪动作胶囊：与策略胶囊同一套样式，跟在它下面。 */
+.hero-motions { margin-top: 14px; pointer-events: auto; }
+.hero-motions[hidden] { display: none; }
+.hero-motions .rail-kicker { margin-bottom: 10px; }
+
+.policy-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.policy-pills .rail-item {
+  background: var(--panel-flat);
+  border: 1px solid var(--hair-strong);
+  border-radius: var(--radius-pill);
+  color: var(--text-dim);
+  cursor: pointer;
+  font: 500 12px/14px var(--px-12);
+  height: 36px;
+  padding: 0 18px;
+  transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease);
+}
+.policy-pills .rail-item:hover { border-color: var(--text-faint); color: var(--text); }
+.policy-pills .rail-item.sel {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: var(--accent-ink);
+  font-weight: 700;
+}

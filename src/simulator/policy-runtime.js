@@ -26,14 +26,29 @@ import {
 } from "./supermimic.js";
 import { robots } from "./config.js";
 import { buildRlJaxFrame, integrateRlJaxAction, pushRlJaxHistory } from "./rl-jax.js";
+import {
+  addRlJaxMimicReferenceResidual,
+  appendRlJaxMimicGoal,
+  buildRlJaxMimicFrame,
+  pushRlJaxMimicHistory,
+} from "./rl-jax-mimic.js";
 
 import { bridgeMotionGoals } from "./bridge-motion.js";
+import {
+  appendM1TrackHistory,
+  buildM1TrackObservation,
+  fromM1TrackPolicyOrder,
+  m1TrackGoal,
+  seedM1TrackHistory,
+  toM1TrackPolicyOrder,
+} from "./m1-tracking.js";
 import {
   buildBridgeWalkFrame,
   flattenBridgeWalkHistory,
   fromBridgeWalkPolicyOrder,
   pushBridgeWalkFrame,
 } from "./bridge-walk.js";
+import { tr } from "./i18n.js";
 
 export function createPolicyRuntime({ ort, THREE, getContext }) {
   let lastPolicyObservation = new Float32Array();
@@ -116,12 +131,28 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
     return lastPolicyObservation;
   }
 
+  function rlJaxMimicObservation() {
+    const { data, activePolicy, jointAddresses, simulation, referenceClip } = getContext();
+    if (!referenceClip) throw new Error(tr("RoboRigo Mimic 动作参考未加载"));
+    const frame = buildRlJaxMimicFrame({
+      qpos: data.qpos,
+      qvel: data.qvel,
+      jointAddresses,
+      defaultPose: activePolicy.defaultPose,
+      action: simulation.action,
+    });
+    lastPolicyObservation = pushRlJaxMimicHistory(simulation.origoHistory, frame);
+    // JAX Mimic clamps the future index to the final frame, including velocity channels.
+    lastMotionGoal = buildSuperMimicGoal(referenceClip, simulation.referenceFrame, activePolicy.goalFrames, true);
+    return appendRlJaxMimicGoal(lastPolicyObservation, lastMotionGoal);
+  }
+
   // Mini3 Walk：机身系角速度 + 重力投影 + 指令 + (关节角−默认角) + 关节速度 + 上一拍动作，
   // 按 72 维单帧、10 帧历史拼接（walk_alignment.json 的 slices 定义）。
   // Mini3 四动作：观测历史与 bridge 完全一致，参考按契约拆成 5 个张量逐拍算。
   function bridgeMotionObservation() {
     const { model, data, activePolicy, jointAddresses, simulation, bridgeMotionClip } = getContext();
-    if (!bridgeMotionClip) throw new Error("Mini3 动作参考未加载");
+    if (!bridgeMotionClip) throw new Error(tr("Mini3 动作参考未加载"));
     const imu = delayedImu(imuSample(model, data), activePolicy.imuDelayTicks ?? 0);
     const frame = buildBridgeObservation({
       jointPosition: jointAddresses.map((address) => data.qpos[address.qpos]),
@@ -177,6 +208,33 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
     lastPolicyObservation = frame;
     lastMotionGoal = new Float32Array();
     return flattenBridgeWalkHistory(simulation.bridgeWalkFrames);
+  }
+
+  // M1-EDU 动作跟踪：与 bridgeMotion 同构，但参考窗口是一条 460 维向量。
+  function m1EduTrackingObservation() {
+    const { model, data, activePolicy, jointAddresses, simulation, m1TrackClip } = getContext();
+    if (!m1TrackClip) throw new Error(tr("M1 动作参考未加载"));
+    const baseId = model.body("base_link").id;
+    const quaternion = bodyQuaternion(data);
+    const inverse = quaternion.clone().invert();
+    const cvelOffset = baseId * 6;
+    const angularVelocity = new THREE.Vector3(data.cvel[cvelOffset], data.cvel[cvelOffset + 1], data.cvel[cvelOffset + 2])
+      .applyQuaternion(inverse).toArray();
+    const projectedGravity = new THREE.Vector3(0, 0, -1).applyQuaternion(inverse).toArray();
+    const frame = buildM1TrackObservation({
+      jointPosition: toM1TrackPolicyOrder(jointAddresses.map((address) => data.qpos[address.qpos])),
+      jointVelocity: toM1TrackPolicyOrder(jointAddresses.map((address) => data.qvel[address.dof])),
+      angularVelocity,
+      projectedGravity,
+      action: toM1TrackPolicyOrder(simulation.action),
+      defaultPose: toM1TrackPolicyOrder(activePolicy.defaultPose),
+    });
+    if (!simulation.m1TrackHistory.some((value) => value !== 0)) seedM1TrackHistory(simulation.m1TrackHistory, frame);
+    appendM1TrackHistory(simulation.m1TrackHistory, frame);
+    lastPolicyObservation = simulation.m1TrackHistory;
+    // v2 资产直接存训练用的 46 列参考帧，窗口偏移与末帧保持都在 m1TrackGoal 里。
+    lastMotionGoal = m1TrackGoal(m1TrackClip, simulation.referenceFrame);
+    return { history: simulation.m1TrackHistory, goal: lastMotionGoal };
   }
 
   function m1EduObservation() {
@@ -277,15 +335,21 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
     let committed = false;
     const feeds = {};
     const outputName = session.outputNames[0];
-    if (activePolicy.mode === "bridgeMotion") {
+    if (activePolicy.mode === "m1EduTracking") {
+      const { history, goal } = m1EduTrackingObservation();
+      feeds[activePolicy.historyInputName] = new ort.Tensor("float32", history, [1, history.length]);
+      feeds[activePolicy.goalInputName] = new ort.Tensor("float32", goal, [1, goal.length]);
+      if (!history.every(Number.isFinite)) throw new Error(tr("策略输入包含非有限值: obs_hist"));
+      if (!goal.every(Number.isFinite)) throw new Error(tr("策略输入包含非有限值: goal"));
+    } else if (activePolicy.mode === "bridgeMotion") {
       const { history, goal } = bridgeMotionObservation();
       feeds[activePolicy.historyInputName] = new ort.Tensor("float32", history, [1, history.length]);
       for (const input of activePolicy.goalInputs) {
         feeds[input.name] = new ort.Tensor("float32", goal[input.name], [1, input.width]);
       }
-      if (!history.every(Number.isFinite)) throw new Error("策略输入包含非有限值: history");
+      if (!history.every(Number.isFinite)) throw new Error(tr("策略输入包含非有限值: history"));
       for (const input of activePolicy.goalInputs) {
-        if (!goal[input.name].every(Number.isFinite)) throw new Error(`策略输入包含非有限值: ${input.name}`);
+        if (!goal[input.name].every(Number.isFinite)) throw new Error(tr("策略输入包含非有限值: {0}", input.name));
       }
     } else if (activePolicy.mode === "supermimic" || activePolicy.mode === "bridge") {
       const { history, goal } = activePolicy.mode === "bridge" ? bridgeInput() : superMimicInput();
@@ -293,24 +357,25 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
       if (!history.every(Number.isFinite) || !goal.every(Number.isFinite)) {
         const badHistory = history.findIndex((value) => !Number.isFinite(value));
         const badGoal = goal.findIndex((value) => !Number.isFinite(value));
-        throw new Error(`策略输入包含非有限值: history[${badHistory}], goal[${badGoal}]`);
+        throw new Error(tr("策略输入包含非有限值: history[{0}], goal[{1}]", badHistory, badGoal));
       }
       feeds[activePolicy.goalInputName] = new ort.Tensor("float32", goal, [1, activePolicy.goalSize]);
     } else {
       const obs = activePolicy.mode === "bridgeWalk"
         ? bridgeWalkObservation()
         : activePolicy.mode === "m1Edu" ? m1EduObservation()
-          : activePolicy.mode === "rlJax" ? rlJaxObservation() : observation();
-      if (obs.length !== activePolicy.inputSize) throw new Error(`策略观测维度不匹配：${obs.length} / ${activePolicy.inputSize}`);
-      // rlJax 走 JS 前向：这里只需要一个带 data 的容器，不必再拉 ORT 的 Tensor
-      feeds[session.inputNames[0]] = activePolicy.mode === "rlJax"
+          : activePolicy.mode === "rlJaxMimic" ? rlJaxMimicObservation()
+            : activePolicy.mode === "rlJax" ? rlJaxObservation() : observation();
+      if (obs.length !== activePolicy.inputSize) throw new Error(tr("策略观测维度不匹配：{0} / {1}", obs.length, activePolicy.inputSize));
+      // RL-JAX 与 Mimic 都走 JS 前向：这里只需要一个带 data 的容器，不必再拉 ORT 的 Tensor
+      feeds[session.inputNames[0]] = ["rlJax", "rlJaxMimic"].includes(activePolicy.mode)
         ? { data: obs, dims: [1, obs.length] }
         : new ort.Tensor("float32", obs, [1, obs.length]);
     }
     let output;
     try {
-      if (activePolicy.mode === "rlJax" && rlJaxPolicy) {
-        // 91200 对微小数值差在闭环中很敏感，实际行走使用 bf01d39 的原生 JS MLP。
+      if (["rlJax", "rlJaxMimic"].includes(activePolicy.mode) && rlJaxPolicy) {
+        // 保留训练时的 BF16 输入/权重舍入和 FP32 累加，不经过 ONNX。
         const data = rlJaxPolicy.forward(feeds[session.inputNames[0]].data);
         output = { [outputName]: { data, dispose() {} } };
       } else {
@@ -319,11 +384,14 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
       if (!isCurrent()) return false;
       const actions = output[outputName].data;
       if (actions.length !== targetAction.length || !actions.every(Number.isFinite)) {
-        throw new Error(`策略输出无效: ${actions.length}/${targetAction.length}, finite=${actions.every(Number.isFinite)}`);
+        throw new Error(tr("策略输出无效: {0}/{1}, finite={2}", actions.length, targetAction.length, actions.every(Number.isFinite)));
       }
       if (activePolicy.mode === "m1Edu") simulation.action.set(fromM1EduPolicyOrder(actions));
+      else if (activePolicy.mode === "m1EduTracking") simulation.action.set(fromM1TrackPolicyOrder(actions));
       else if (activePolicy.mode === "bridgeWalk") simulation.action.set(fromBridgeWalkPolicyOrder(actions));
-      else if (activePolicy.mode === "rlJax") {
+      else if (activePolicy.mode === "rlJaxMimic") {
+        targetAction.set(addRlJaxMimicReferenceResidual(actions, lastMotionGoal, activePolicy.defaultPose, activePolicy.actionScale));
+      } else if (activePolicy.mode === "rlJax") {
         const integrated = integrateRlJaxAction(actions, targetAction, activePolicy.ode.dmax, activePolicy.ode.amax);
         targetAction.set(integrated);
       } else targetAction.set(actions);
@@ -354,9 +422,11 @@ export function createPolicyRuntime({ ort, THREE, getContext }) {
     jointAddresses.forEach((address, index) => {
       const q = data.qpos[address.qpos];
       const qd = data.qvel[address.dof];
+      // absoluteAction：策略直接输出关节目标角（不叠加默认角）
+      const offset = activePolicy.absoluteAction ? 0 : activePolicy.defaultPose[index];
       const target = activePolicy.positionActuator
-        ? Math.fround(activePolicy.defaultPose[index] + source[index] * activePolicy.actionScale[index])
-        : activePolicy.defaultPose[index] + source[index] * activePolicy.actionScale[index];
+        ? Math.fround(offset + source[index] * activePolicy.actionScale[index])
+        : offset + source[index] * activePolicy.actionScale[index];
       const kp = activePolicy.kp[index], kd = activePolicy.kd[index];
       const demand = kp * (target - q) - kd * qd;
       if (activePolicy.positionActuator) {

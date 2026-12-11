@@ -62,5 +62,5 @@ export function createSimulationLifecycle({
     });
   }
 
-  return { start, stop, rebase, installVisibilityHandler };
+  return { start, stop, rebase, installVisibilityHandler, phase: () => loop.phase() };
 }

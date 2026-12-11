@@ -1,0 +1,149 @@
+/* ==========================================================================
+   底部主控条 + 四角 HUD
+   ========================================================================== */
+
+.transport {
+  align-items: center;
+  background: var(--panel-bottom);
+  border-color: var(--hair-strong);
+  border-radius: var(--radius-pill);
+  bottom: 22px;
+  display: flex;
+  gap: 6px;
+  left: 0;
+  margin: 0 auto;
+  padding: 7px;
+  position: absolute;
+  right: 0;
+  width: fit-content;
+  z-index: 5;
+  /* 玻璃胶囊：官网 "Explore Bridge" 按钮那三层内阴影（压低一档——这条里还站着别的按钮） */
+  box-shadow: inset 1px 3px 26.9px #d7fdff17, inset 0 4px 5px #ffffff17, inset -4px -2px 10px #3f4c4db3, var(--shadow);
+}
+.transport[hidden] { display: none; }
+.transport .hud { position: static; }
+.transport .hud-pill {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--text-faint);
+  font: 500 12px/12px var(--mono);
+  gap: 6px;
+  letter-spacing: 1px;
+  padding: 0 10px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.transport .hud-pill output { color: var(--text); font: inherit; }
+.transport .hud-pill select { border: 0; color: var(--text); font: inherit; padding: .2rem .1rem; }
+.transport .hud-br { border-left: 1px solid var(--hair); margin-left: 4px; padding-left: 14px; }
+.transport > #start {
+  border-radius: var(--radius-pill);
+  font: 700 12px/14px var(--px-12);
+  height: 38px;
+  min-width: 84px;
+  padding: 0 20px;
+}
+.transport .reset-action {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-pill);
+  box-shadow: none;
+  color: var(--text-dim);
+  display: inline-flex;
+  font: 500 12px/14px var(--px-12);
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+.transport .reset-action:hover:not(:disabled) { background: #ffffff0f; border-color: transparent; color: var(--text); }
+.transport .reset-action span[aria-hidden] { display: inline-flex; }
+
+/* ---------- HUD ---------- */
+.hud { display: flex; gap: 6px; position: absolute; z-index: 3; }
+.hud-tl { align-items: flex-start; flex-direction: column; left: 24px; top: 338px; }
+.hud-tr { gap: 6px; }
+.hud-bl { bottom: calc(var(--dock-h, 0px) + var(--tabs-h, 0px) + var(--joy-h, 0px) + 12px); left: 12px; }
+.hud-br { bottom: calc(var(--dock-h, 0px) + var(--tabs-h, 0px) + var(--joy-h, 0px) + 12px); right: 12px; }
+.top-status .hud-tr { position: static; }
+
+.hud-pill {
+  align-items: center;
+  border-radius: var(--radius-pill);
+  display: flex;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 6px;
+  padding: .34rem .6rem;
+}
+.hud-pill output { color: var(--accent); font: 400 12px/14px var(--mono); }
+
+.hud-icon {
+  align-items: center;
+  background: var(--panel-flat);
+  border: 1px solid var(--hair-strong);
+  border-radius: 50%;
+  color: var(--text-dim);
+  display: inline-flex;
+  font-family: var(--px-10);
+  font-size: 20px;
+  height: 34px;
+  justify-content: center;
+  line-height: 20px;
+  padding: 0;
+  transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
+  width: 34px;
+}
+.hud-icon:hover { background: var(--raised-hover); border-color: var(--text-faint); color: var(--text); }
+.hud-icon[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* 语言切换：显示的是「对方语言」的名字（中文态 EN，英文态 中文），不是图标。 */
+.hud-icon.hud-lang { font: 700 12px/12px var(--px-12); letter-spacing: 0px; }
+
+/* 透镜读数：它是在解释画面，不是面板——贴着画面放，数字用等宽、力学量用琥珀 */
+.lens-panel { border-radius: var(--radius); display: grid; gap: 3px; padding: 10px 14px; }
+.lens-panel[hidden] { display: none; }
+.lens-row { align-items: baseline; display: flex; gap: 16px; justify-content: space-between; }
+.lens-row span { color: var(--text-faint); font: 500 12px/16px var(--mono); letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
+.lens-row output { color: var(--phys); font: 500 12px/22px var(--mono); white-space: nowrap; }
+
+.motion-hud {
+  align-items: center;
+  border-radius: var(--radius);
+  color: var(--text-faint);
+  display: flex;
+  font: 500 12px/14px var(--mono);
+  gap: 10px;
+  letter-spacing: 1px;
+  padding: .5rem .7rem;
+  text-transform: uppercase;
+}
+.motion-hud[hidden] { display: none; }
+.motion-hud output { color: var(--accent); white-space: nowrap; }
+.motion-chips { display: flex; flex-wrap: wrap; gap: 5px; max-width: 250px; }
+.motion-chips button { background: transparent; border: 1px solid var(--hair-strong); border-radius: var(--radius-pill); box-shadow: none; font-size: 12px; font-weight: 600; padding: .16rem .55rem; }
+.motion-chips button.active { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-ink); }
+
+/* ---------- OSD：左下角一行等宽读数 ---------- */
+.osd {
+  align-items: center;
+  bottom: 20px;
+  display: flex;
+  font: 400 12px/16px var(--mono);
+  gap: 0;
+  left: 24px;
+  letter-spacing: 1px;
+  pointer-events: none;
+  position: absolute;
+  /* 高于左下 hero（z-index 4）：hero 的点阵垫底会盖住这一行读数。 */
+  z-index: 5;
+}
+.osd span { color: var(--text-faint); padding: 0 12px; position: relative; white-space: nowrap; }
+.osd span + span::before { background: var(--hair-strong); content: ""; height: 9px; left: 0; position: absolute; top: 50%; transform: translateY(-50%); width: 1px; }
+.osd span:first-child { color: var(--text-dim); padding-left: 0; }

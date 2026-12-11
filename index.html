@@ -3,11 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#fdfdfb" />
+    <!-- 微信 / 国产浏览器会把页面里的数字识别成电话或日期，加一行关掉。 -->
+    <meta name="format-detection" content="telephone=no, email=no, date=no, address=no" />
+    <meta name="theme-color" content="#050607" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="dark light" />
     <meta name="description" content="Simulator 浏览器内 MuJoCo 仿真器：三台机器人、六套配色、六个地形预设，支持键盘 / 摇杆 / 手柄与双击导航。" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Simulator" />
@@ -18,8 +20,71 @@
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/brand/zeroth-logo.png" type="image/png" />
     <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
+    <!-- 体积清单预载：进度条要靠它从第一个字节起就显示整包真实传输量。
+         放在这里让它和 CSS / JS 一起出发，跨洋链路下不再卡在关键路径上（实测省 ~450 ms）。 -->
+    <link rel="preload" as="fetch" href="/asset-sizes.json" crossorigin />
     <link rel="stylesheet" href="/src/simulator/style.css" />
     <title>Simulator</title>
+    <script>
+      // 首屏先落定主题（默认深色舞台），免得启动屏闪一下浅色。
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem("zeroth-simulator-theme") || "dark";
+      } catch {
+        document.documentElement.dataset.theme = "dark";
+      }
+      // 启动预取：主 bundle（线上 916 KB）下载 + 装配要 2 s，这段时间链路是空的，
+      // 而引擎与机器人网格都要等主 bundle 就绪后才开始下。提前把它们拉进资产缓存，
+      // 与主 bundle 并行；主线程的 cachedFetch 看到同一个 in-flight 会直接接管这具响应体，
+      // 不重复下载，也不用等它落盘（写盘在后台跑，不再反压下载流）。
+      // HF 链路实测（3 轮）：串行 2106 ms → 并行 1068 ms，省 ~1.0 s。
+      // 清单 window.__bootPackage 由构建期注入（scripts/finalize-space-build.mjs）：按 URL 里的
+      // robot / policy 选同一套场景文件，和主线程的选法一致，不会下错机型白费带宽；
+      // 清单里的 inline 是 ≤ 4 KB 的小文件字节（一个 180 B 的 STL 走 LFS 也要 0.6–2.8 s）。
+      // 本地开发没有这份清单，就只预取与机型无关的引擎。
+      (function () {
+        try {
+          var pkg = window.__bootPackage;
+          if (pkg && pkg.inline) {
+            // 键要换成绝对 URL：cachedFetch 是拿 new Request(url).url 来查的。
+            var inline = (window.__assetInline = {});
+            Object.keys(pkg.inline).forEach(function (path) {
+              inline[new URL(path, document.baseURI).href] = pkg.inline[path];
+            });
+          }
+          if (typeof caches === "undefined" || typeof DecompressionStream !== "function") return;
+          if (location.search.includes("noprefetch")) return;
+          var paths = ["wasm/mujoco.wasm.gz"];
+          if (pkg) {
+            var params = new URLSearchParams(location.search);
+            var robot = params.get("robot");
+            if (!robot || !pkg.robots[robot]) robot = pkg.defaultRobot;
+            var policy = params.get("policy");
+            var row = policy && pkg.policies[policy];
+            var scene = row && row[0] === robot ? row[1] : pkg.robots[robot];
+            if (scene && pkg.files[scene]) paths = paths.concat(pkg.files[scene]);
+          }
+          var store = caches.open("origo-assets-v2");
+          var registry = (window.__assetPrefetch = window.__assetPrefetch || {});
+          paths.forEach(function (path) {
+            var url = new URL(path, document.baseURI).href;
+            if (registry[url]) return;
+            var pending = store.then(function (cache) {
+              return cache.match(url).then(function (hit) {
+                if (hit) return hit;
+                return fetch(url).then(function (response) {
+                  if (!response.ok || (response.headers.get("content-type") || "").includes("text/html")) return;
+                  cache.put(url, response.clone()).catch(function () {});
+                  return response;
+                });
+              });
+            }).catch(function () {});
+            registry[url] = pending;
+          });
+        } catch (error) {
+          // 预取失败不影响正常加载路径。
+        }
+      })();
+    </script>
   </head>
   <body>
     <main id="scene" aria-label="Simulator 机器人仿真画面">
@@ -35,8 +100,8 @@
             <p class="boot-command"><span>zeroth@simulator</span> <span>~</span> % ./simulator --boot</p>
             <strong>正在启动仿真环境</strong>
             <div class="boot-stage-row"><i class="boot-status-dot" aria-hidden="true"></i><span id="bootStage" aria-live="polite">$ 初始化运行环境</span></div>
-            <div class="boot-progress-heading"><span>当前资源下载</span><output id="bootPercent">等待资源</output></div>
-            <div class="boot-progress" role="progressbar" aria-label="当前资源下载进度" aria-valuemin="0" aria-valuemax="100"><i id="bootProgress" class="indeterminate"></i></div>
+            <div class="boot-progress-heading"><span>场景资源加载</span><output id="bootPercent">等待资源</output></div>
+            <div class="boot-progress" role="progressbar" aria-label="场景资源加载进度" aria-valuemin="0" aria-valuemax="100"><i id="bootProgress" class="indeterminate"></i></div>
             <div class="boot-terminal-footer"><span>WASM · ONNX · ROBOT ASSETS</span><span>本地仿真资源</span></div>
           </div>
         </div>
@@ -61,25 +126,41 @@
         </section>
       </div>
 
+      <!-- 顶栏：品牌 / 策略任务卡（桌面） / 机型策略下拉（移动） / 状态 -->
       <header class="top-bar">
         <a class="brand" href="./" aria-label="元点智能 Simulator">
           <img class="brand-logo" src="/brand/zeroth-logo.png" alt="Zeroth 元点智能" />
           <span class="brand-text"><small>ZEROTH ROBOT</small><strong>Simulator</strong></span>
         </a>
+
+        <section class="task-card" id="taskCard" aria-label="当前策略">
+          <div class="task-id">
+            <p class="task-kicker"><span>策略</span><output id="railPolicyTask"></output></p>
+            <h2 class="task-name" id="railPolicyName"></h2>
+            <p class="task-model" id="railPolicyModel"></p>
+          </div>
+          <dl class="task-stats" id="policyStats"></dl>
+        </section>
+
         <div class="top-selectors" id="topSelectors" data-guide-target="selectors" aria-label="仿真配置">
           <select id="robotModel" aria-label="第一步：选择机器人"></select>
           <select id="policy" aria-label="第二步：选择策略"></select>
           <select id="motionClip" aria-label="选择全身轨迹" hidden></select>
         </div>
-        <div class="top-main-actions">
+
+        <div class="top-main-actions" id="mainActions">
           <button id="start" class="primary" disabled>开始</button>
-          <button id="reset" class="reset-action" disabled title="复位仿真：机器人回到初始位姿，时间与里程清零"><span aria-hidden="true">⟲</span><span class="reset-label">复位</span></button>
-          <button id="topManual" class="top-manual" title="查看操作说明" aria-label="查看操作说明">操作说明</button>
+          <button id="reset" class="reset-action" disabled title="复位仿真：机器人回到初始位姿，时间与里程清零"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg></span><span class="reset-label">复位</span></button>
+          <button id="topManual" class="top-manual" title="查看操作说明" aria-label="查看操作说明">
+            <svg class="manual-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.3 1-1.3 2"/><path d="M12 16.7h.01"/></svg>
+            <span class="manual-text">操作说明</span>
+          </button>
           <a class="gh-link" href="https://github.com/ZerothRobot" target="_blank" rel="noopener noreferrer" title="在 GitHub 查看 ZerothRobot 开源项目" aria-label="在 GitHub 查看 ZerothRobot 开源项目（新标签页打开）">
             <svg class="github-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943" /></svg>
             <span class="gh-label">GitHub</span>
           </a>
         </div>
+
         <div class="top-status">
           <label class="quality-control">画质
             <select id="qualitySelect" aria-label="画质档位">
@@ -94,15 +175,149 @@
         </div>
       </header>
 
+      <!-- 左上：机型竖排列表 -->
+      <nav class="robot-rail" id="robotRail" aria-label="选择机器人">
+        <p class="rail-kicker">机型</p>
+        <div class="rail-switch" id="robotList" role="group" aria-label="选择机器人"></div>
+      </nav>
+
+      <!-- 左下：超大机型名 + 策略胶囊 -->
+      <section class="hero" id="hero" aria-label="机器人与策略">
+        <p class="hero-kicker">ZEROTH ROBOT · SIMULATOR</p>
+        <h1 class="hero-name" id="railHeadline">Roborigo</h1>
+        <p class="hero-meta" id="railRobotMeta"></p>
+        <div class="hero-policies">
+          <p class="rail-kicker"><span>切换策略</span><output id="railPolicyCount"></output></p>
+          <div class="policy-pills" id="policyList" role="group" aria-label="选择策略"></div>
+        </div>
+        <!-- 跟踪策略的动作选择：桌面端顶栏下拉整条隐藏（.top-selectors），动作改在这里选。 -->
+        <div class="hero-motions" id="heroMotions" hidden>
+          <p class="rail-kicker"><span>切换动作</span><output id="railMotionCount"></output></p>
+          <div class="policy-pills" id="motionList" role="group" aria-label="选择跟踪动作"></div>
+        </div>
+      </section>
+
+      <!-- 右侧：可折叠标签面板 -->
+      <aside id="dock" class="dock panel" aria-label="仿真库">
+        <div class="panel-tabs" id="panelTabs" role="tablist" aria-label="仿真库切换">
+          <button type="button" role="tab" data-lib="appearance" aria-selected="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.7-1.6H16a5 5 0 0 0 5-5c0-4-4-7.3-9-7.3Z"/><circle cx="8" cy="11" r="1.1"/><circle cx="12" cy="7.6" r="1.1"/><circle cx="16.2" cy="10" r="1.1"/></svg>
+            <span>外观</span>
+          </button>
+          <button type="button" role="tab" data-lib="scene" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18"/><path d="M4 19 10 8l4 6 2.5-3.5L20 19"/></svg>
+            <span>场景</span>
+          </button>
+          <button type="button" role="tab" data-lib="control" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+            <span>控制</span>
+          </button>
+          <button type="button" role="tab" data-lib="telemetry" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h3.5l2.5-6 4 12 2.5-6H21"/></svg>
+            <span>遥测</span>
+          </button>
+          <button type="button" role="tab" data-lib="challenge" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 12h.01"/></svg>
+            <span>挑战</span>
+          </button>
+          <button type="button" class="panel-toggle" id="panelToggle" aria-label="收起面板" title="收起 / 展开面板">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+        </div>
+        <div class="panel-body">
+          <section class="lib" id="libAppearance" data-lib="appearance">
+            <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>外观</b></header>
+            <div class="cards" id="appearanceCards" role="group" aria-label="机器人配色"></div>
+          </section>
+          <section class="lib" id="libScene" data-lib="scene">
+            <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>场景</b></header>
+            <div class="scene-quality" id="qualitySlot" aria-label="渲染画质"></div>
+            <div class="cards" id="sceneCards" role="group" aria-label="场景预设">
+              <button class="cardlet" data-scene-preset="football"><svg viewBox="0 0 60 34" aria-hidden="true"><rect x="4" y="6" width="52" height="22" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M30 6v22" stroke="currentColor" stroke-width="1.5"/><circle cx="30" cy="17" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="40" cy="17" r="3" fill="currentColor"/></svg><span class="nm">足球场</span></button>
+              <button class="cardlet" data-scene-preset="flat"><svg viewBox="0 0 60 34" aria-hidden="true"><path d="M0 26h60M10 26v-4M20 26v-4M30 26v-4M40 26v-4M50 26v-4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg><span class="nm">平地训练场</span></button>
+              <button class="cardlet" data-scene-preset="slope"><svg viewBox="0 0 60 34" aria-hidden="true"><path d="M4 28L56 8v20z" fill="currentColor"/></svg><span class="nm">坡道挑战</span></button>
+              <button class="cardlet" data-scene-preset="stairs"><svg viewBox="0 0 60 34" aria-hidden="true"><path d="M4 28h12v-6h12v-6h12v-6h12v18z" fill="currentColor"/></svg><span class="nm">阶梯阵</span></button>
+              <button class="cardlet" data-scene-preset="boxes"><svg viewBox="0 0 60 34" aria-hidden="true"><g fill="currentColor"><rect x="7" y="19" width="12" height="7"/><rect x="23" y="12" width="12" height="14"/><rect x="39" y="16" width="12" height="10"/></g></svg><span class="nm">随机方块</span></button>
+              <button class="cardlet" data-scene-preset="obstacle_mix"><svg viewBox="0 0 60 34" aria-hidden="true"><path d="M3 27h8v-4h8V13h8v6h8l7-9 7 9v8h6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 27v-5m7 5v-5m7 5v-5" stroke="currentColor" stroke-width="1.5"/></svg><span class="nm">综合障碍</span></button>
+            </div>
+          </section>
+          <section class="lib" id="libControl" data-lib="control">
+            <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>控制</b></header>
+            <div class="lib-summary" id="libControlSummary"></div>
+            <div class="lib-body" id="libControlBody">
+              <div id="wbCmdSlot"></div><div class="body-vel" id="bodyVel" aria-label="机身系速度回读（vx / vy / ω）">
+                <div><span>vx 线速度</span><output id="bodyVx">0.00</output></div>
+                <div><span>vy 线速度</span><output id="bodyVy">0.00</output></div>
+                <div title="绕机身竖直轴的角速度，对应速度指令里的 yaw"><span>ω 角速度</span><output id="bodyWz">0.00</output></div>
+              </div>
+            </div>
+          </section>
+          <section class="lib" id="libTelemetry" data-lib="telemetry">
+            <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>遥测</b></header>
+            <div class="lib-summary" id="libTelemetrySummary"></div>
+            <div class="lib-body" id="libTelemetryBody">
+              <div id="wbTelemetrySlot"></div>
+              <div class="dev-state">
+                <div class="dev-row"><span>推理</span><output id="devInferMs">-- ms</output><span>控制</span><output id="devHz">-- Hz</output></div>
+                <div class="twist-legend" id="twistLegend" aria-label="机体角速度与线速度"></div>
+              </div>
+            </div>
+          </section>
+          <section class="lib" id="libChallenge" data-lib="challenge">
+            <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>挑战</b></header>
+            <div class="challenge-daily" id="challengeDaily"></div>
+            <p class="play-head">常驻挑战</p>
+            <div class="challenge-list" id="challengeList"></div>
+            <p class="play-head">表演 <span id="showRobotNote">Bridge · 换机型会重新构建场景</span></p>
+            <div class="show-chips" id="showChips" role="group" aria-label="Mini3 表演动作"></div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- 底部居中：主控条（桌面端由 JS 把开始 / 复位 / 视角搬进来） -->
+      <footer class="transport" id="transport" aria-label="主控"></footer>
+
       <div class="hud hud-tl">
+        <div class="hud-row">
+          <span id="scoreBoard" class="hud-pill score-board" hidden title="本场进球数"><span>进球</span><output id="scoreValue">0</output></span>
+          <button id="speedChip" class="hud-pill speed-chip" type="button" title="仿真速度：点一下在 1× / 0.5× / 0.25× 之间切换">1×</button>
+        </div>
         <div id="motionHud" class="motion-hud" hidden><span>参考动作</span><strong id="motionName"></strong><output id="motionClock">0.00 s</output><span>实体跟踪</span></div>
+        <div id="fallHud" class="fall-hud" data-state="down" hidden role="status" aria-live="polite">
+          <i class="fall-dot" aria-hidden="true"></i><span id="fallHudText">倒地</span><output id="fallHudClock">0.0 s</output><span id="fallHudCount" class="fall-count" hidden></span>
+        </div>
+        <div id="lensPanel" class="lens-panel" hidden aria-label="物理透镜读数">
+          <div class="lens-row"><span>支撑力 ΣFz</span><output id="lensVertical">0 N</output></div>
+          <div class="lens-row"><span>最大接触力</span><output id="lensMax">0 N</output></div>
+          <div class="lens-row"><span>质心高度</span><output id="lensCom">0.00 m</output></div>
+          <div class="lens-row"><span>接触点</span><output id="lensContacts">0</output></div>
+        </div>
       </div>
-      <div class="hud hud-tr" role="group" aria-label="视角与捕获">
-        <button id="hudResetView" class="hud-icon" title="重新取景（把镜头对准机器人）" aria-label="重新取景">◎</button>
+      <div class="hud hud-tr" id="hudIcons" role="group" aria-label="视角与捕获">
+        <button id="hudLens" class="hud-icon" aria-pressed="false" title="物理透镜：显示接触力与质心" aria-label="物理透镜"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M12 17V6"/><path d="M8 9.5 12 5l4 4.5"/><circle cx="12" cy="17" r="1.3" fill="currentColor" stroke="none"/></svg></button>
+        <button id="hudTheme" class="hud-icon" title="切换深色 / 浅色" aria-label="切换深色 / 浅色"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M12 2v2M12 12v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M12 20h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+        <button id="hudLang" class="hud-icon hud-lang" type="button" title="Switch to English">EN</button>
+        <!-- 图标行的复位：只是「更多」菜单里那颗真按钮的入口。复位高频，图标行、菜单、桌面底部主控条
+             各留一个（冗余是故意的）；「重新取景」已整颗撤掉，这一格让给复位。 -->
+        <button id="hudReset" class="hud-icon hud-reset" type="button" title="复位仿真：机器人回到初始位姿，时间与里程清零" aria-label="复位"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg></button>
         <button id="hudScreenshot" class="hud-icon" title="保存截图" aria-label="保存截图"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="11" rx="2.5"/><path d="M8.6 8l1.3-2.4h4.2L15.4 8"/><circle cx="12" cy="13.5" r="3.1"/></svg></button>
-        <button id="hudFullscreen" class="hud-icon" title="全屏显示" aria-label="全屏显示">⛶</button>
+        <button id="hudFullscreen" class="hud-icon" title="全屏显示" aria-label="全屏显示"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
+        <button id="hudSound" class="hud-icon" aria-pressed="true" title="声音：开" aria-label="声音开关"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.2L12 18V6L7.2 9.5H4Z"/><g class="sound-on"><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/></g><path class="sound-off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+        <!-- 移动端「更多」：把低频图标收进这里；图标行只留复位 / GitHub / 更多 ——
+             GitHub 是这个站的目的（宣传 + 生态），必须常驻第一层，不许被别的图标挤进菜单。 -->
+        <button id="moreButton" class="hud-icon more-button" type="button" aria-expanded="false" aria-controls="moreMenu" title="更多" aria-label="更多">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><circle cx="5.2" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="18.8" cy="12" r="1.9"/></svg>
+        </button>
+        <div id="moreMenu" class="more-menu" role="menu" aria-label="更多操作" hidden></div>
       </div>
-      <div class="hud hud-bl"><span class="hud-pill"><span>输入</span><output id="inputMode">自动</output></span></div>
+      <div class="hud hud-bl"><span class="hud-pill"><span>输入</span><output id="inputMode">自动</output></span><label class="hud-pill scene-quick">场景<select id="sceneQuick" aria-label="场景预设">
+        <option value="football">足球场</option>
+        <option value="flat">平地训练场</option>
+        <option value="slope">坡道挑战</option>
+        <option value="stairs">阶梯阵</option>
+        <option value="boxes">随机方块</option>
+        <option value="obstacle_mix">综合障碍</option>
+      </select></label></div>
       <div class="hud hud-br"><label class="hud-pill">视角<select id="cameraPreset" aria-label="相机预设">
         <option value="orbit">轨道</option>
         <option value="spin">环绕</option>
@@ -110,87 +325,78 @@
         <option value="fpv">第一人称</option>
       </select></label></div>
 
-      <section id="dock" class="dock" aria-label="仿真库">
-        <section class="lib" id="libAppearance" data-lib="appearance">
-          <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>外观</b></header>
-          <div class="cards" id="appearanceCards" role="group" aria-label="机器人配色"></div>
-        </section>
-        <section class="lib" id="libScene" data-lib="scene">
-          <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>场景</b></header>
-          <div class="cards" id="sceneCards" role="group" aria-label="场景预设">
-            <button class="cardlet" data-scene-preset="football"><svg viewBox="0 0 60 34" aria-hidden="true"><rect x="4" y="6" width="52" height="22" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M30 6v22" stroke="currentColor" stroke-width="1.5"/><circle cx="30" cy="17" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="40" cy="17" r="3" fill="currentColor"/></svg><span class="nm">足球场</span></button>
-            <button class="cardlet" data-scene-preset="flat"><svg viewBox="0 0 60 34" aria-hidden="true"><path d="M0 26h60M10 26v-4M20 26v-4M30 26v-4M40 26v-4M50 26v-4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg><span class="nm">平地训练场</span></button>
-            <button class="cardlet" data-scene-preset="slope"><svg viewBox="0 0 60 34" aria-hidden="true"><path d="M4 28L56 8v20z" fill="currentColor"/></svg><span class="nm">坡道挑战</span></button>
-            <button class="cardlet" data-scene-preset="stairs"><svg viewBox="0 0 60 34" aria-hidden="true"><path d="M4 28h12v-6h12v-6h12v-6h12v18z" fill="currentColor"/></svg><span class="nm">阶梯阵</span></button>
-            <button class="cardlet" data-scene-preset="boxes"><svg viewBox="0 0 60 34" aria-hidden="true"><g fill="currentColor"><rect x="7" y="19" width="12" height="7"/><rect x="23" y="12" width="12" height="14"/><rect x="39" y="16" width="12" height="10"/></g></svg><span class="nm">随机方块</span></button>
-            <button class="cardlet" data-scene-preset="obstacle_mix"><svg viewBox="0 0 60 34" aria-hidden="true"><path d="M3 27h8v-4h8V13h8v6h8l7-9 7 9v8h6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 27v-5m7 5v-5m7 5v-5" stroke="currentColor" stroke-width="1.5"/></svg><span class="nm">综合障碍</span></button>
-          </div>
-        </section>
-        <section class="lib" id="libControl" data-lib="control">
-          <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>控制</b></header>
-          <div class="lib-summary" id="libControlSummary"></div>
-          <div class="lib-body" id="libControlBody">
-            <div id="wbCmdSlot"></div><div class="body-vel" id="bodyVel" aria-label="机身系速度回读（vx / vy / ω）">
-              <div><span>vx 线速度</span><output id="bodyVx">0.00</output></div>
-              <div><span>vy 线速度</span><output id="bodyVy">0.00</output></div>
-              <div title="绕机身竖直轴的角速度，对应速度指令里的 yaw"><span>ω 角速度</span><output id="bodyWz">0.00</output></div>
-            </div>
-          </div>
-        </section>
-        <section class="lib" id="libTelemetry" data-lib="telemetry">
-          <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>遥测</b></header>
-          <div class="lib-summary" id="libTelemetrySummary"></div>
-          <div class="lib-body" id="libTelemetryBody">
-            <div id="wbTelemetrySlot"></div>
-            <div class="dev-state">
-              <div class="dev-row"><span>推理</span><output id="devInferMs">-- ms</output><span>控制</span><output id="devHz">-- Hz</output></div>
-              <div class="twist-legend" id="twistLegend" aria-label="机体角速度与线速度"></div>
-            </div>
-          </div>
-        </section>
-      </section>
-      <div id="setupDrawer" class="setup-drawer" hidden></div>
+      <div id="setupDrawer" class="setup-drawer" hidden>
+        <div class="sheet-head">
+          <i class="sheet-grip" aria-hidden="true"></i>
+          <strong id="sheetTitle" class="sheet-title">外观</strong>
+          <button type="button" id="sheetClose" class="sheet-close" aria-label="收起面板">×</button>
+        </div>
+        <div class="sheet-body" id="sheetBody"></div>
+      </div>
       <nav id="setupTabs" class="setup-tabs" aria-label="仿真库切换" hidden>
-        <button data-lib="appearance" aria-expanded="false" aria-controls="setupDrawer">外观<span class="pm">+</span></button>
-        <button data-lib="scene" aria-expanded="false" aria-controls="setupDrawer">场景<span class="pm">+</span></button>
-        <button data-lib="control" aria-expanded="false" aria-controls="setupDrawer">控制<span class="pm">+</span></button>
-        <button data-lib="telemetry" aria-expanded="false" aria-controls="setupDrawer">遥测<span class="pm">+</span></button>
+        <button data-lib="appearance" aria-expanded="false" aria-controls="setupDrawer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.7-1.6H16a5 5 0 0 0 5-5c0-4-4-7.3-9-7.3Z"/><circle cx="8" cy="11" r="1.1"/><circle cx="12" cy="7.6" r="1.1"/><circle cx="16.2" cy="10" r="1.1"/></svg>
+          <span>外观</span>
+        </button>
+        <button data-lib="scene" aria-expanded="false" aria-controls="setupDrawer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18"/><path d="M4 19 10 8l4 6 2.5-3.5L20 19"/></svg>
+          <span>场景</span>
+        </button>
+        <button data-lib="control" aria-expanded="false" aria-controls="setupDrawer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+          <span>控制</span>
+        </button>
+        <button data-lib="telemetry" aria-expanded="false" aria-controls="setupDrawer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h3.5l2.5-6 4 12 2.5-6H21"/></svg>
+          <span>遥测</span>
+        </button>
+        <button data-lib="challenge" aria-expanded="false" aria-controls="setupDrawer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 12h.01"/></svg>
+          <span>挑战</span>
+        </button>
       </nav>
       <div id="osd" class="osd" aria-hidden="true">
-        <span id="osdFps">-- FPS</span><span id="osdHz">-- HZ</span><span id="osdDist" title="自上次重置起累计行走的路程（路径长度，不是直线位移）">路程 0.0 m</span><span id="osdGoals" title="足球场：射门得分，进球后自动复位">进球 0</span><span id="osdTier">…</span>
+        <span id="osdFps">-- FPS</span><span id="osdHz">-- HZ</span><span id="osdDist" title="自上次重置起累计行走的路程（路径长度，不是直线位移）">路程 0.0 m</span><span id="osdGoals" title="足球场：射门得分，进球后自动复位">进球 0</span><span id="osdTier" title="当前渲染档位：自动档会按帧率在完整 / 均衡 / 轻量之间升降">…</span>
       </div>
 
 
+      <div id="guideSpot" class="guide-spot" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
       <div id="guideRings" class="guide-rings" aria-hidden="true" hidden></div>
-
       <section id="onboarding" class="onboarding" role="dialog" aria-modal="false" aria-labelledby="guideTitle" aria-describedby="guideDescription" hidden>
         <div class="guide-heading">
-          <span id="guideStep" class="guide-step">上手 · 1 / 5</span>
+          <span id="guideStep" class="guide-step">引导</span>
           <button id="guideClose" class="guide-close" aria-label="关闭引导">×</button>
         </div>
-        <h2 id="guideTitle">观察仿真场景</h2>
+        <h2 id="guideTitle">实时物理仿真</h2>
         <p id="guideDescription" class="guide-description"></p>
-        <div class="guide-progress" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="guide-progress" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="guide-actions">
+          <button id="guideStart" class="guide-next">开始交互 <span aria-hidden="true">→</span></button>
+          <button id="guideDemo" class="guide-previous">自主演示</button>
+        </div>
         <div class="guide-footer">
-          <button id="guideSkip" class="guide-skip">跳过，不再提示</button>
+          <button id="guideSkip" class="guide-skip">跳过</button>
           <div><button id="guidePrevious" class="guide-previous">上一步</button><button id="guideNext" class="guide-next">下一步 <span aria-hidden="true">→</span></button></div>
         </div>
       </section>
+      <div id="demoBar" class="demo-bar" role="status" aria-live="polite" hidden>
+        <span id="demoKicker" class="demo-kicker">01 · 速度跟踪</span>
+        <strong id="demoCaption" class="demo-caption">双击地面，自主规划步态趋近目标。</strong>
+        <button id="demoStop" class="demo-stop">我来试试</button>
+      </div>
       <div class="virtual-joystick joystick-left" id="leftJoystick" data-guide-target="controller" role="group" aria-label="左虚拟摇杆，控制前后左右">
-        <div class="joystick-label"><strong>移动</strong><span>前后左右</span></div>
+        <div class="joystick-label"><strong>移动</strong><output id="leftJoystickValue">vx 0.00 · vy 0.00</output></div>
         <div class="joystick-base"><i class="joystick-cross horizontal"></i><i class="joystick-cross vertical"></i><div class="joystick-knob"></div></div>
-        <output id="leftJoystickValue">vx 0.00 · vy 0.00</output>
       </div>
       <div class="virtual-joystick joystick-right" id="rightJoystick" data-guide-target="controller" role="group" aria-label="右虚拟摇杆，控制左右转向">
-        <div class="joystick-label"><strong>转向</strong><span>左右转向</span></div>
+        <div class="joystick-label"><strong>转向</strong><output id="rightJoystickValue">ω 0.00</output></div>
         <div class="joystick-base"><i class="joystick-cross horizontal"></i><i class="joystick-cross vertical"></i><div class="joystick-knob"></div></div>
-        <output id="rightJoystickValue">ω 0.00</output>
       </div>
 
       <aside id="cmdPanel" class="cmd-panel" aria-label="CMD 控制器" hidden>
         <div class="panel-heading">
           <div><p class="panel-kicker">仿真指令</p><strong>运动指令</strong></div>
-          
+
         </div>
         <p class="panel-copy">W/S 前后、A/D 横移、Q/E 转向；手机上用左下摇杆移动、右下摇杆转向。下面是速度上限。</p>
         <div class="controller-status"><span>输入模式</span><output id="controlSource">待命</output></div>
@@ -204,13 +410,32 @@
       <aside id="monitorPanel" class="monitor-panel" aria-label="策略监测" hidden>
         <div class="panel-heading">
           <div><p class="panel-kicker">SIMULATOR / TELEMETRY</p><strong>策略监测</strong></div>
-          
+
         </div>
         <div class="telemetry-summary"><span title="机器人基座在世界坐标里的位置">位置 <output id="bodyPosition">x 0.00 · y 0.00 · z 0.00</output></span></div>
         <canvas id="actionChart" width="320" height="132" role="img" aria-label="机体运动曲线：三轴角速度与三轴线速度，横轴为最近 90 帧"></canvas>
         <p class="chart-caption">实线是角速度 ω(rad/s)，虚线是姿态角(°)；两条线各自缩放。</p>
         <div id="actionValues" class="action-values" aria-label="当前机体角速度与线速度"></div>
       </aside>
+
+      <div id="confetti" class="confetti" aria-hidden="true"></div>
+      <div id="goalBanner" class="goal-banner" aria-hidden="true" hidden><strong>进球！</strong><span id="goalBannerCount">第 1 球</span></div>
+      <div id="challengeHud" class="challenge-hud" hidden>
+        <span id="challengeHudTitle" class="ch-hud-title"></span>
+        <span id="challengeHudProgress" class="ch-hud-progress"></span>
+        <output id="challengeHudTimer" class="ch-hud-timer">00:00</output>
+        <button id="challengeHudAbort" class="ch-hud-abort" type="button">放弃</button>
+      </div>
+      <section id="challengeResult" class="challenge-result" role="dialog" aria-modal="false" aria-labelledby="challengeResultTitle" hidden>
+        <p id="challengeResultKicker" class="ch-result-kicker">挑战成功</p>
+        <h2 id="challengeResultTitle" class="ch-result-title"></h2>
+        <p id="challengeResultLine" class="ch-result-line"></p>
+        <p id="challengeResultNote" class="ch-result-note" hidden>新纪录！</p>
+        <div class="ch-result-actions">
+          <button id="challengeRetry" class="guide-next" type="button">再来一次</button>
+          <button id="challengeClose" class="guide-previous" type="button">关闭</button>
+        </div>
+      </section>
 
       <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     </main>

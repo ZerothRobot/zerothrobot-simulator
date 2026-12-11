@@ -6,6 +6,9 @@
  *    便于单测覆盖"空映射 / index 漂移 / 只有两个轴"这些真实设备差异。
  */
 
+
+import { tr } from "./i18n.js";
+
 const DEFAULT_ID_HINT = /xbox|xinput|045e|microsoft|wireless controller/i;
 
 /**
@@ -62,10 +65,10 @@ export function stickLayout(pad, override = null) {
 export function describeGamepad(pad) {
   if (!pad) return null;
   const id = pad.id || "";
-  if (/xbox|xinput|045e|microsoft/i.test(id)) return "Xbox 手柄";
-  if (/dualshock|dualsense|playstation|054c/i.test(id)) return "PlayStation 手柄";
-  if (/switch|joy-?con|pro controller|057e/i.test(id)) return "Switch 手柄";
-  return "手柄";
+  if (/xbox|xinput|045e|microsoft/i.test(id)) return tr("Xbox 手柄");
+  if (/dualshock|dualsense|playstation|054c/i.test(id)) return tr("PlayStation 手柄");
+  if (/switch|joy-?con|pro controller|057e/i.test(id)) return tr("Switch 手柄");
+  return tr("手柄");
 }
 
 /** 一段可读的平台签名，出问题时方便反馈（也用于调试面板）。 */

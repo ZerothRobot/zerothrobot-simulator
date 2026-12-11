@@ -1,0 +1,148 @@
+/* ==========================================================================
+   设计令牌
+   取向：Zeroth 官网的点阵语言 —— 纯黑底、点阵展示体、青色等宽眉标、发丝线、青色描边提示框。
+   约束：零后处理、零 backdrop-filter —— 不靠模糊与外发光，面板就是"黑底 + 一条发丝线"。
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* 舞台与面板：纯黑一档，面与面只靠发丝线分开 */
+  --stage-0: #000000;
+  --stage-1: #050607;
+  --stage-2: #0b0d10;
+  --chrome: #000000;
+  --panel-top: #0c0e11f2;
+  --panel-bottom: #060708f2;
+  --drawer-solid: #060708;
+  --panel-flat: #08090b;
+  --raised: #121417;
+  --raised-hover: #1b1e22;
+  --edge-light: transparent;
+
+  /* 线条与文字（官网取值：发丝线 #262626、正文 #f6f6f6、次要 #66738c） */
+  --hair: #262626;
+  --hair-strong: #3d4249;
+  --text: #f6f6f6;
+  --text-dim: #b9c1cf;
+  --text-faint: #66738c;
+
+  /* 强调色：青 = 选中 / 数据 / 标签。官网只有这一种强调色，行动按钮也用青（实心浅青）。 */
+  --accent: #13c7da;
+  --accent-fill: #6ad5e8;
+  --accent-ink: #02181d;
+  --accent-soft: #13c7da1f;
+  --accent-glow: #13c7da66;
+  /* 琥珀只留给力学量与告警（官网没有，是仿真器自己的语义）。 */
+  --warm: #ff8f2b;
+  --warm-ink: #261000;
+  --warm-soft: #ff8f2b26;
+  --phys: #ff8f4d;
+  --ok: #4ade80;
+  --fail: #f87171;
+
+  /* 点阵与提示框：暗点是 LED 点阵屏的底格；提示框 = 青色发丝描边 + 一点青色渐变 */
+  --dot: #ffffff17;
+  --dot-strong: #ffffff2e;
+  /* hero 垫底：左下角向外淡出的一层底色（深色是黑，浅色是官网白底区块的近白） */
+  --hero-plate: #000000b8;
+  --callout: linear-gradient(175deg, #6ad5e81a, #ffffff0a);
+
+  /* 形状 */
+  --radius: 12px;
+  --radius-sm: 9px;
+  --radius-xs: 5px;
+  --radius-pill: 999px;
+  --shadow: 0 18px 48px #000000a6;
+  --shadow-panel: 0 18px 48px #000000a6;
+  --shadow-raised: 0 8px 20px #00000080;
+
+  /* 排版：全站像素体。缝合像素只在原生字号的整数倍上清晰——10px 字体 → 10 / 20 / 30px，
+     12px 字体 → 12 / 24 / 36 / 48px；字号与字族必须成对使用，落在两档之间时点阵横竖粗细不匀。
+     行高取偶数像素、字距取整像素（这几套字体的内容区高度都是偶数，基线才落在整像素上）。
+     --display / --display-10 是展示体：拉丁与数字走 Doto，汉字走同档的缝合像素。
+     Noto Sans SC 只在像素体缺字时兜底（随包子集，不占体积）。 */
+  --px-10: "Fusion Pixel 10px", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --px-12: "Fusion Pixel 12px", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --px-mono: "Fusion Pixel 12px Mono", "Noto Sans SC", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --display: "Doto", var(--px-12); /* 24 / 36 / 48px */
+  --display-10: "Doto", var(--px-10); /* 20 / 30px */
+  --sans: var(--px-12);
+  --mono: var(--px-mono);
+
+  /* 动效 */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+
+  /* 布局变量：由 layoutChrome() 写入 */
+  --hud-top: 132px;
+  --dock-h: 0px;
+  --tabs-h: 0px;
+  --joy-h: 0px;
+  --rail-w: 0px;
+
+  --vignette: radial-gradient(115% 88% at 50% 44%, transparent 58%, #000000a6 100%);
+
+  /* 旧令牌重定向：组件层不必逐条改色 */
+  --stage: var(--stage-0);
+  --panel: var(--panel-flat);
+  --panel-soft: var(--raised);
+  --overlay: var(--panel-bottom);
+  --ink: var(--text);
+  --paper: var(--chrome);
+  --soft: var(--raised);
+  --cyan: var(--accent);
+  --muted: var(--text-dim);
+  --line: var(--hair);
+  --line-strong: var(--hair-strong);
+  --shadow-sm: none;
+  --pixel: var(--sans);
+
+  color: var(--text);
+  background: var(--stage-0);
+  font-family: var(--sans);
+}
+
+/* 浅色：官网的白底区块（黑字 + 青色标题 + 黑色胶囊）——同一套语言的浅色对应版。 */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --stage-0: #f4f5f6;
+  --stage-1: #f8f9fa;
+  --stage-2: #ffffff;
+  --chrome: #ffffff;
+  --panel-top: #fffffffa;
+  --panel-bottom: #f7f8f9fa;
+  --drawer-solid: #ffffff;
+  --panel-flat: #ffffff;
+  --raised: #eff0f2;
+  --raised-hover: #e5e7ea;
+  --edge-light: transparent;
+  --hair: #e2e4e7;
+  --hair-strong: #c6cad0;
+  --text: #0a0c0e;
+  --text-dim: #3c4450;
+  --text-faint: #66738c;
+  /* 白底上的青要压暗才读得清（#077a8f 约 5:1）；实心底仍用官网的青。 */
+  --accent: #077a8f;
+  --accent-fill: #13c7da;
+  --accent-ink: #02181d;
+  --accent-soft: #13c7da24;
+  --accent-glow: #13c7da59;
+  --warm: #d9600a;
+  --warm-ink: #ffffff;
+  --warm-soft: #d9600a1f;
+  --phys: #c2500c;
+  --ok: #15803d;
+  --fail: #b91c1c;
+  --dot: #0a0c0e1a;
+  --dot-strong: #0a0c0e2e;
+  --hero-plate: #f4f5f6f2;
+  --callout: linear-gradient(175deg, #13c7da1f, #ffffff00);
+  --shadow: 0 18px 44px #0b16261f;
+  --shadow-panel: 0 14px 36px #0b16261f;
+  --shadow-raised: 0 6px 16px #0b16261a;
+  --vignette: radial-gradient(115% 88% at 50% 44%, transparent 60%, #0b16261c 100%);
+}
