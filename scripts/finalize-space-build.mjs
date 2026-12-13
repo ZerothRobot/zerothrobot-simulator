@@ -138,7 +138,10 @@ const sourceHtml = await readFile(join(root, "index.html"), "utf8");
 const referencedBrandAssets = new Set([
   ...[...sourceHtml.matchAll(/(?:src|href)="\/(brand\/[^"?#]+|favicon\.svg)"/g)].map((match) => match[1]),
 ]);
+// Product appearance textures are resolved at runtime rather than referenced by index.html.
+referencedBrandAssets.add("brand/zeroth-mark-cyan.png");
 for (const asset of referencedBrandAssets) await copyPublicResource(asset);
+await copyFile(join(root, ".gitattributes"), join(output, ".gitattributes"));
 
 // Hugging Face Space 需要 README 的 YAML 头声明 SDK，否则会按默认（非 static）加载。
 const spaceReadme = [

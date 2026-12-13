@@ -39,6 +39,14 @@ test("Space 产物以 Simulator 为唯一页面入口", options, () => {
   assert.equal(exists("wasm/ort-wasm-simd-threaded.wasm.gz"), true);
 });
 
+test("Space 产物带动态品牌资源与 Git LFS 规则", options, () => {
+  assert.equal(exists("brand/zeroth-mark-cyan.png"), true, "缺运行时加载的青色公司 Logo");
+  const attributes = read(".gitattributes");
+  for (const pattern of ["*.onnx", "*.gz", "*.STL", "*.bin"]) {
+    assert.ok(attributes.includes(`${pattern} filter=lfs`), `缺 ${pattern} 的 LFS 规则`);
+  }
+});
+
 test("Space 产物带自托管字体（全部内联）", options, () => {
   // HF 的 pre-receive 钩子拒收非 LFS 的二进制文件：十一套字面都以 base64 内联进一份
   // fonts/fonts.css（见 scripts/finalize-space-build.mjs），产物里不再有 woff2 文件。
