@@ -13,9 +13,9 @@ body {
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  /* 像素体不需要连字与字距微调：optimizeLegibility 会给 12px 的点阵字做额外的字形处理，反而发糊。 */
-  text-rendering: optimizeSpeed;
-  /* 像素体只有正体一个字面：斜体 / 粗体一律不合成（合成的斜体会把点阵拉成锯齿）。 */
+  /* 正文使用品牌平滑字体；展示标题仍由 Doto 与像素中文兜底。 */
+  text-rendering: optimizeLegibility;
+  /* 字体包覆盖实际使用的字重，不额外合成斜体或伪粗体。 */
   font-synthesis: none;
   /* 手机与微信内置浏览器：整页是全幅舞台，不允许选字 / 长按菜单 / 点击高亮 / 双击缩放。
      长按地面是"下目标"手势，iOS 与微信的长按菜单会直接把它抢走。 */
@@ -62,7 +62,7 @@ select {
   padding: .34rem .5rem;
 }
 
-/* 主行动按钮：实心浅青 + 深色字（官网主按钮的配色），全站只有"开始 / 暂停"和引导的"下一步"用 */
+/* 主行动按钮：官网品牌青 + 深色字，仅用于"开始 / 暂停"和引导的"下一步"。 */
 button.primary,
 .transport > #start,
 .guide-next {
@@ -74,13 +74,13 @@ button.primary,
 button.primary:hover:not(:disabled),
 .transport > #start:hover:not(:disabled),
 .guide-next:hover:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-hover, var(--accent-fill));
+  border-color: var(--accent-hover, var(--accent-fill));
   color: var(--accent-ink);
 }
 
 /* 面板通用配方：近黑底 + 发丝边，不做内高光与外发光 */
-.task-card, .dock, .transport, .onboarding, .lens-panel, .motion-hud, .fall-hud,
+.dock, .transport, .onboarding, .lens-panel, .motion-hud, .fall-hud,
 .selection-loader-card, .toast, .hud-pill, .virtual-joystick, .cmd-panel, .monitor-panel {
   background: linear-gradient(180deg, var(--panel-top), var(--panel-bottom));
   border: 1px solid var(--hair);
@@ -88,14 +88,14 @@ button.primary:hover:not(:disabled),
 }
 
 /* 眉标：青色等宽、大写，前面一条短横线 —— 官网每个区块的"仪器标签" */
-.kicker, .task-kicker, .rail-kicker, .hero-kicker, .panel-kicker, .boot-mark,
+.kicker, .rail-kicker, .hero-kicker, .panel-kicker, .boot-mark,
 .play-head, .demo-kicker, .guide-step, .ch-kicker {
   color: var(--accent);
   font: 500 12px/14px var(--mono);
   letter-spacing: 2px;
   text-transform: uppercase;
 }
-.kicker::before, .task-kicker::before, .rail-kicker::before, .hero-kicker::before, .panel-kicker::before, .boot-mark::before,
+.kicker::before, .rail-kicker::before, .hero-kicker::before, .panel-kicker::before, .boot-mark::before,
 .play-head::before, .demo-kicker::before, .guide-step::before, .ch-kicker::before {
   align-self: center;
   background: currentColor;

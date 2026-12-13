@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import loadMujoco from "@mujoco/mujoco";
 
 import {
   elementBoxes,
@@ -90,4 +93,34 @@ test("场景卡片移除梅花桩并暴露随机方块", () => {
   assert.ok(html.includes('data-scene-preset="boxes"'));
   assert.ok(html.includes('<span class="nm">随机方块</span>'));
   assert.ok(html.includes('data-scene-preset="obstacle_mix"'));
+});
+
+test("无限地面在原点及 ±1000 米处都提供真实碰撞", async (t) => {
+  usePreset(t, "flat");
+  const [ground, ...obstacles] = terrainBoxes();
+  assert.equal(ground.type, "plane");
+  assert.equal(ground.z, 0);
+  assert.deepEqual(obstacles, profileBoxes());
+
+  const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const wasmPath = path.join(projectRoot, "node_modules/@mujoco/mujoco/mujoco.wasm");
+  const mujoco = await loadMujoco({ locateFile: (file) => (file === "mujoco.wasm" ? wasmPath : file) });
+  const model = mujoco.MjModel.from_xml_string(`<mujoco>
+    <option timestep="0.002"/>
+    <worldbody>
+      <geom name="ground" type="${ground.type}" pos="0 0 ${ground.z}" size="0 0 0.01" friction="0.9 0.1 0.1"/>
+      <body name="probe" pos="0 0 0.2"><freejoint/><geom name="probe_geom" type="sphere" size="0.05" mass="1"/></body>
+    </worldbody>
+  </mujoco>`);
+  const data = new mujoco.MjData(model);
+  t.after(() => { data.free?.(); model.free?.(); });
+  for (const [x, y] of [[0, 0], [40, -25], [1000, 750], [-1000, -750]]) {
+    mujoco.mj_resetData(model, data);
+    data.qpos[0] = x;
+    data.qpos[1] = y;
+    data.qpos[2] = .2;
+    for (let step = 0; step < 250; step += 1) mujoco.mj_step(model, data);
+    assert.ok(data.ncon > 0, `(${x}, ${y}) 应有地面接触`);
+    assert.ok(Math.abs(data.qpos[2] - .05) < .003, `(${x}, ${y}) 的球心高度 ${data.qpos[2]} 应接近 0.05`);
+  }
 });

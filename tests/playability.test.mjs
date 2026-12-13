@@ -1,4 +1,5 @@
-// 可玩性层：挑战（每日轮换 / 奖牌 / 纪录）+ 进球反馈 + 慢放 + 音效 + 表演入口 + 推倒再起身。
+// 可玩性层：独立挑战算法、足球反馈、慢放、音效与推倒再起身。
+// 展示版主入口不挂载挑战和表演；保留下面的算法测试用于历史模块的独立回归。
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -99,46 +100,41 @@ test("挑战：距下次刷新按本地零点算", () => {
   assert.equal(secondsUntilNextDay(new Date(2026, 11, 6, 23, 59, 30)), 30);
 });
 
-test("挑战：界面挂载点齐全（页签 / 追踪条 / 结算卡 / 记分牌 / 速度 / 声音 / 进球反馈）", () => {
+test("精简入口：足球反馈保留，主题与物理透镜各有一个直接入口", () => {
   const html = read("index.html");
-  for (const id of [
-    "libChallenge", "challengeDaily", "challengeList", "showChips",
-    "challengeHud", "challengeHudTitle", "challengeHudProgress", "challengeHudTimer", "challengeHudAbort",
-    "challengeResult", "challengeResultKicker", "challengeResultTitle", "challengeResultLine", "challengeResultNote",
-    "challengeRetry", "challengeClose",
-    "scoreBoard", "scoreValue", "speedChip", "hudSound",
-    "goalBanner", "goalBannerCount", "confetti",
-  ]) {
+  for (const id of ["scoreBoard", "scoreValue", "speedChip", "hudSound", "goalBanner", "goalBannerCount", "confetti"]) {
     assert.match(html, new RegExp(`id="${id}"`), id);
   }
-  // 桌面坞与移动抽屉都要有「挑战」页签
-  assert.match(html, /data-lib="challenge" aria-selected="false"/);
-  assert.match(html, /data-lib="challenge" aria-expanded="false"/);
-  // 样式与模块都要真的被引用
+  for (const id of ["libChallenge", "challengeDaily", "challengeList", "showChips", "challengeHud", "challengeResult", "hudScreenshot", "hudReset", "sceneQuick", "cameraPreset"]) {
+    assert.doesNotMatch(html, new RegExp(`id="${id}"`), id);
+  }
+  assert.equal((html.match(/id="hudTheme"/g) ?? []).length, 1, "顶部主题入口唯一");
+  assert.equal((html.match(/id="hudLens"/g) ?? []).length, 1, "底部透镜入口唯一");
+  assert.match(html, /class="hud-pill lens-toggle"/);
+  assert.doesNotMatch(html, /data-lib="challenge"/);
+  const main = read("src/simulator/main.js");
+  assert.doesNotMatch(main, /createChallenges/);
+  assert.doesNotMatch(main, /challenges\.tick/);
+  assert.doesNotMatch(main, /challenges\.onGoal/);
+  assert.match(main, /sound\.goal\(\)/);
   assert.match(read("src/simulator/style.css"), /@import "\.\/ui\/play\.css"/);
-  assert.match(read("src/simulator/main.js"), /createChallenges/);
-  assert.match(read("src/simulator/main.js"), /challenges\.tick\(actualPolicyDt\)/);
-  assert.match(read("src/simulator/main.js"), /challenges\.onGoal/);
 });
 
 test("慢放：只缩放策略拍的墙钟间隔，步长不动", () => {
   const main = read("src/simulator/main.js");
   assert.match(main, /period: \(\) => \(actualPolicyDt \* 1000\) \/ simSpeed/);
   assert.match(main, /const SIM_SPEEDS = \[1, 0\.5, 0\.25\]/);
-  // 音效：进球 / 挑战结算都接上，且第一次手势才建 AudioContext
+  // 音效：进球反馈已接上，且第一次手势才建 AudioContext
   assert.match(main, /sound\.goal\(\)/);
   assert.match(main, /sound\.unlock\(\)/);
   assert.match(read("src/simulator/sound.js"), /AudioContext/);
 });
 
-test("表演：四动作一键入口 + 跨机型原地重建（不再整页刷新）", () => {
+test("动作跟踪：保留策略内动作选择与深链，不保留挑战快捷表演", () => {
   const main = read("src/simulator/main.js");
-  assert.match(main, /async function playShow\(motionId\)/);
-  // 跨机型：原地重建场景后走动作下拉那条现成链路，不再把 motion 写进 URL 重载。
-  assert.match(main, /await loadSelection\("bridge", "bridgeMotion"\)/);
-  assert.match(main, /await applyMotionClip\(\)/);
+  assert.doesNotMatch(main, /function playShow/);
+  assert.match(main, /function applyMotionClip/);
   assert.doesNotMatch(main, /searchParams\.set\("motion"/);
-  // 深链照旧：分享出去的 ?motion= 链接开机仍然直接开播。
   assert.match(main, /new URLSearchParams\(location\.search\)\.get\("motion"\)/);
   const config = read("src/simulator/config.js");
   for (const title of ["蒙古舞", "霹雳舞", "后空翻", "团身后空翻"]) {
@@ -214,7 +210,8 @@ test("推倒再起身：界面挂载点与接线", () => {
   assert.match(main, /function applyShove/);
   assert.match(main, /function maybeShove/);
   assert.match(main, /trackFall\(\)/);
-  assert.match(main, /challenges\.onStand\?\.\(\)/);
+  assert.doesNotMatch(main, /challenges\.onStand/);
+  assert.match(main, /sound\.stand\(\)/);
   // 推倒只对开了开关的机型生效
   assert.match(read("src/simulator/config.js"), /shove: true/);
   assert.match(read("src/simulator/ui/play.css"), /\.fall-hud/);

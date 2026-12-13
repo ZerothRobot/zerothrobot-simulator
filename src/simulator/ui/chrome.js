@@ -1,20 +1,17 @@
 // 顶栏 / 主控条 / HUD 的跨断点重排。
-// 桌面端把「开始 / 复位」和「输入」「视角」收进底部主控条，
-// 把图标组、操作说明、GitHub 并进右上状态簇，画质并进「场景」页签；
-// 窄屏反过来做减法：顶栏只留品牌 + 三个下拉（把 20% 的屏幕还给舞台），
-// 「开始 / 暂停」回到舞台左上浮层，低频操作（透镜 / 主题 / 截图 / 声音 / 全屏 /
-// 复位 / 说明 / 画质）收进右上角的「更多」菜单；右上图标行只留复位 / GitHub / 更多
-// —— GitHub 是这个站的目的（宣传 + 生态），常驻第一层，不许被别的图标挤进菜单。
+// 桌面端把「开始 / 复位」「输入」「物理透镜」收进底部主控条，画质并入「场景」页签。
+// 窄屏保留顶部主题开关，低频显示功能收进「更多」。
 // 纯 DOM 搬移：断点由调用方给（desktop()），组件自己不订阅媒体查询。
 
 import { tr } from "../i18n.js";
 
 export function createChrome({ $, desktop }) {
-  const ICON_ORDER = ["hudLens", "hudTheme", "hudLang", "hudScreenshot", "hudFullscreen", "hudSound"];
+  const ICON_ORDER = ["hudTheme", "hudLang", "hudFullscreen", "hudSound"];
   // [节点 id, 菜单里显示的短标签]：菜单是图标网格，标签走 CSS attr(data-label)。
+  // 主题与物理透镜在两种断点下都有一级入口，不在「更多」中重复出现。
   const MENU_ITEMS = [
-    ["hudLens", tr("透镜")], ["hudTheme", tr("主题")], ["hudLang", tr("语言")], ["hudScreenshot", tr("截图")], ["hudSound", tr("声音")],
-    ["hudFullscreen", tr("全屏")], ["reset", tr("复位")], ["topManual", tr("说明")],
+    ["hudLang", tr("语言")], ["hudSound", tr("声音")],
+    ["hudFullscreen", tr("全屏")], ["topManual", tr("说明")],
   ];
 
   const layout = () => {
@@ -24,8 +21,8 @@ export function createChrome({ $, desktop }) {
     const manual = $("topManual");
     const gh = document.querySelector(".gh-link");
     const inputPill = document.querySelector(".hud-bl");
-    const viewPill = document.querySelector(".hud-br");
-    const scenePill = document.querySelector(".scene-quick");
+    const lensPill = document.querySelector(".hud-br");
+
     const quality = document.querySelector(".quality-control");
     const menu = $("moreMenu");
     const moreButton = $("moreButton");
@@ -40,8 +37,7 @@ export function createChrome({ $, desktop }) {
 
 
     if (wide) {
-      $("transport").append(inputPill, viewPill, $("start"), $("reset"));
-      inputPill.append(scenePill);
+      $("transport").append(inputPill, lensPill, $("start"), $("reset"));
       // 图标按原始顺序回到图标行（更多按钮留在末尾，桌面端 CSS 隐藏）。
       for (const id of ICON_ORDER) icons.insertBefore($(id), moreButton);
       icons.append(manual, gh);
@@ -53,30 +49,21 @@ export function createChrome({ $, desktop }) {
       return;
     }
 
-    // 窄屏：场景下拉并进顶栏配置行；开始按钮回到左上浮层（和进球 / 速度同一行）。
-    $("topSelectors").append(scenePill);
-    hudRow?.prepend($("start"));
-    for (const node of [icons, inputPill, viewPill]) $("scene").insertBefore(node, $("osd"));
+    // 窄屏：开始与复位并列在左上台面；场景只在「场景」页签选择。
+    hudRow?.prepend($("start"), $("reset"));
+    for (const node of [icons, inputPill, lensPill]) $("scene").insertBefore(node, $("osd"));
     menu.replaceChildren();
     for (const [node, text] of menuNodes) {
       node.dataset.label = text;
       menu.append(node);
     }
+    // 主题是一级操作，移动端也留在顶栏，不收进「更多」。
+    const theme = $("hudTheme");
+    if (theme) { delete theme.dataset.label; icons.insertBefore(theme, moreButton); }
     // GitHub 常驻图标行第一层（紧挨「更多」）：它挤不进菜单，也就不会被别的图标挤掉。
     if (gh) { delete gh.dataset.label; icons.insertBefore(gh, moreButton); }
     if (quality) menu.append(quality);
   };
-
-  // 图标行的复位只是「更多」菜单里那颗真按钮的入口：复位高频，行里和菜单里各留一个（冗余是故意的）。
-  // 真按钮自己管禁用态（加载中 / 切换策略时），入口跟着它的 disabled 属性走，别在加载期看着亮却点不动。
-  const hudReset = $("hudReset");
-  const resetButton = $("reset");
-  if (hudReset && resetButton) {
-    hudReset.disabled = resetButton.disabled;
-    hudReset.addEventListener("click", () => resetButton.click());
-    new MutationObserver(() => { hudReset.disabled = resetButton.disabled; })
-      .observe(resetButton, { attributes: true, attributeFilter: ["disabled"] });
-  }
 
   // 「更多」菜单：点按钮开合，点外面或按 Esc 收起；点菜单里的按钮后自动收起。
   const setMenu = (open) => {

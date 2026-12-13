@@ -17,8 +17,8 @@
   right: 0;
   width: fit-content;
   z-index: 5;
-  /* 玻璃胶囊：官网 "Explore Bridge" 按钮那三层内阴影（压低一档——这条里还站着别的按钮） */
-  box-shadow: inset 1px 3px 26.9px #d7fdff17, inset 0 4px 5px #ffffff17, inset -4px -2px 10px #3f4c4db3, var(--shadow);
+  /* 品牌版使用干净纸面与轻阴影，不叠加玻璃高光。 */
+  box-shadow: var(--shadow);
 }
 .transport[hidden] { display: none; }
 .transport .hud { position: static; }
@@ -37,9 +37,17 @@
 .transport .hud-pill output { color: var(--text); font: inherit; }
 .transport .hud-pill select { border: 0; color: var(--text); font: inherit; padding: .2rem .1rem; }
 .transport .hud-br { border-left: 1px solid var(--hair); margin-left: 4px; padding-left: 14px; }
+.lens-toggle { cursor: pointer; }
+.lens-toggle svg { flex: 0 0 auto; }
+.transport .lens-toggle[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.stage > .hud-br .lens-toggle[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .transport > #start {
-  border-radius: var(--radius-pill);
-  font: 700 12px/14px var(--px-12);
+  border-radius: var(--radius-sm);
+  font: 700 12px/14px var(--sans);
   height: 38px;
   min-width: 84px;
   padding: 0 20px;
@@ -48,17 +56,17 @@
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   box-shadow: none;
   color: var(--text-dim);
   display: inline-flex;
-  font: 500 12px/14px var(--px-12);
+  font: 500 12px/14px var(--sans);
   gap: 6px;
   height: 38px;
   padding: 0 14px;
   white-space: nowrap;
 }
-.transport .reset-action:hover:not(:disabled) { background: #ffffff0f; border-color: transparent; color: var(--text); }
+.transport .reset-action:hover:not(:disabled) { background: var(--raised); border-color: transparent; color: var(--text); }
 .transport .reset-action span[aria-hidden] { display: inline-flex; }
 
 /* ---------- HUD ---------- */
@@ -104,7 +112,10 @@
   color: var(--accent);
 }
 /* 语言切换：显示的是「对方语言」的名字（中文态 EN，英文态 中文），不是图标。 */
-.hud-icon.hud-lang { font: 700 12px/12px var(--px-12); letter-spacing: 0px; }
+.hud-icon.hud-lang { font: 700 12px/12px var(--sans); letter-spacing: 0px; }
+#hudTheme .theme-sun { display: none; }
+#hudTheme[aria-pressed="true"] .theme-moon { display: none; }
+#hudTheme[aria-pressed="true"] .theme-sun { display: block; }
 
 /* 透镜读数：它是在解释画面，不是面板——贴着画面放，数字用等宽、力学量用琥珀 */
 .lens-panel { border-radius: var(--radius); display: grid; gap: 3px; padding: 10px 14px; }
@@ -147,3 +158,6 @@
 .osd span { color: var(--text-faint); padding: 0 12px; position: relative; white-space: nowrap; }
 .osd span + span::before { background: var(--hair-strong); content: ""; height: 9px; left: 0; position: absolute; top: 50%; transform: translateY(-50%); width: 1px; }
 .osd span:first-child { color: var(--text-dim); padding-left: 0; }
+/* 展示页只保留里程与进球；帧率、控制频率和渲染档位属于调试信息。 */
+#osdFps, #osdHz, #osdTier { display: none; }
+.top-status .clock { display: none; }

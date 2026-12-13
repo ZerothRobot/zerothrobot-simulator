@@ -17,23 +17,73 @@
 import * as THREE from "three";
 import { contactForceInFrame } from "./contact-force.js";
 
-const FORCE_COLOR = 0xff5a1f;
-const COM_COLOR = 0x101418;
+const FORCE_COLOR = 0x147984;
+const FORCE_GLOW_COLOR = 0x6ad5e1;
+const COM_COLOR = 0x15343b;
 const MAX_ARROWS = 12;
-const SHAFT_RADIUS = .007;
-const HEAD_RADIUS = .021;
-const HEAD_LENGTH = .048;
+const LABEL_ARROWS = 2;
+const SHAFT_RADIUS = .0048;
+const HEAD_RADIUS = .017;
+const HEAD_LENGTH = .042;
 // 箭头长度按"占体重比例"归一：静站时两只脚各约一半体重，长度稳定在 0.16 m 上下，
 // 换成 3 kg 的小机器人或 60 kg 的大机器人都不用再调参数。
 const LENGTH_PER_WEIGHT = .32;
 const MIN_LENGTH = .04;
 const MAX_LENGTH = .8;
-const GHOST_OPACITY = .26;
+const GHOST_OPACITY = .36;
 // 接触数据读数节流（30 Hz）：data.contact 每读一次都要跨 WASM 建句柄并手动 delete。
 const SAMPLE_INTERVAL_MS = 33;
 const UP = new THREE.Vector3(0, 1, 0);
+const Z_UP = new THREE.Vector3(0, 0, 1);
 
 const BALL_BODY = "soccer_ball";
+
+function makeLabel(initial = "") {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 72;
+  const context = canvas.getContext("2d");
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({
+    map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(.112, .0315, 1);
+  sprite.center.set(.5, 0);
+  sprite.renderOrder = 34;
+  let current = "";
+  let dark = false;
+  const draw = () => {
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.beginPath();
+    context.roundRect(24, 8, 208, 50, 12);
+    context.fillStyle = dark ? "rgba(6, 17, 22, .88)" : "rgba(248, 252, 252, .88)";
+    context.fill();
+    context.strokeStyle = dark ? "rgba(142, 232, 242, .42)" : "rgba(20, 121, 132, .24)";
+    context.lineWidth = 2;
+    context.stroke();
+    context.fillStyle = dark ? "#e8fdff" : "#17515a";
+    context.font = '500 29px "IBM Plex Mono", monospace';
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(current, 128, 34);
+    texture.needsUpdate = true;
+  };
+  const setText = (text) => {
+    if (text === current) return;
+    current = text;
+    draw();
+  };
+  const setDark = (next) => {
+    const value = Boolean(next);
+    if (dark === value) return;
+    dark = value;
+    draw();
+  };
+  setText(initial);
+  return { sprite, setText, setDark };
+}
 
 /**
  * @param {object} options
@@ -52,39 +102,74 @@ export function createPhysicsLens({ scene, getRobot, getContext }) {
   shaftGeometry.translate(0, .5, 0);
   const headGeometry = new THREE.ConeGeometry(1, 1, 16);
   headGeometry.translate(0, .5, 0);
-  // depthTest 关掉：力箭头要透过半透明机身可见；toneMapped 关掉：颜色不被场景曝光带偏。
+  // 深青核心保证白底可读性，浅青外层形成轻微辉光；不做昂贵的后处理泛光。
   const forceMaterial = new THREE.MeshBasicMaterial({
-    color: FORCE_COLOR, depthTest: false, transparent: true, opacity: .94, toneMapped: false,
+    color: FORCE_COLOR, depthTest: false, depthWrite: false, toneMapped: false,
   });
-  const comMaterial = new THREE.MeshBasicMaterial({ color: COM_COLOR, depthTest: false, toneMapped: false });
-  const stemMaterial = new THREE.MeshBasicMaterial({
-    color: COM_COLOR, depthTest: false, transparent: true, opacity: .5, toneMapped: false,
+  const forceGlowMaterial = new THREE.MeshBasicMaterial({
+    color: FORCE_GLOW_COLOR, depthTest: false, depthWrite: false, transparent: true, opacity: .24, toneMapped: false,
+  });
+  const contactMaterial = new THREE.MeshBasicMaterial({
+    color: FORCE_COLOR, depthTest: false, depthWrite: false, transparent: true, opacity: .62, side: THREE.DoubleSide, toneMapped: false,
+  });
+  const comMaterial = new THREE.MeshBasicMaterial({ color: COM_COLOR, depthTest: false, depthWrite: false, toneMapped: false });
+  const comHaloMaterial = new THREE.MeshBasicMaterial({
+    color: FORCE_GLOW_COLOR, depthTest: false, depthWrite: false, transparent: true, opacity: .25, toneMapped: false,
+  });
+  const stemMaterial = new THREE.LineDashedMaterial({
+    color: FORCE_COLOR, depthTest: false, depthWrite: false, transparent: true, opacity: .64,
+    dashSize: .025, gapSize: .017, toneMapped: false,
   });
 
   const arrows = [];
+  const contactRings = [];
+  const contactGeometry = new THREE.RingGeometry(.018, .024, 40);
   for (let index = 0; index < MAX_ARROWS; index += 1) {
     const arrow = new THREE.Group();
+    const glowShaft = new THREE.Mesh(shaftGeometry, forceGlowMaterial);
+    const glowHead = new THREE.Mesh(headGeometry, forceGlowMaterial);
     const shaft = new THREE.Mesh(shaftGeometry, forceMaterial);
     const head = new THREE.Mesh(headGeometry, forceMaterial);
+    const label = makeLabel();
+    label.sprite.center.set(-.25, .5);
+    glowShaft.renderOrder = 29;
+    glowHead.renderOrder = 29;
     shaft.renderOrder = 30;
     head.renderOrder = 30;
-    arrow.add(shaft, head);
+    arrow.add(glowShaft, glowHead, shaft, head, label.sprite);
     arrow.visible = false;
     group.add(arrow);
-    arrows.push({ arrow, shaft, head });
+    arrows.push({ arrow, glowShaft, glowHead, shaft, head, label });
+    const ring = new THREE.Mesh(contactGeometry, contactMaterial);
+    ring.renderOrder = 28;
+    ring.visible = false;
+    group.add(ring);
+    contactRings.push(ring);
   }
 
-  const comMarker = new THREE.Mesh(new THREE.SphereGeometry(.02, 18, 12), comMaterial);
-  comMarker.renderOrder = 31;
-  const comStem = new THREE.Mesh(shaftGeometry, stemMaterial);
+  const comHalo = new THREE.Mesh(new THREE.SphereGeometry(.027, 18, 12), comHaloMaterial);
+  comHalo.renderOrder = 31;
+  const comMarker = new THREE.Mesh(new THREE.SphereGeometry(.012, 18, 12), comMaterial);
+  comMarker.renderOrder = 32;
+  const stemGeometry = new THREE.BufferGeometry();
+  stemGeometry.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 1], 3));
+  const comStem = new THREE.Line(stemGeometry, stemMaterial);
   comStem.renderOrder = 29;
-  group.add(comMarker, comStem);
+  const comGround = new THREE.Mesh(new THREE.RingGeometry(.022, .028, 40), contactMaterial);
+  comGround.renderOrder = 28;
+  const comLabel = makeLabel("COM");
+  comLabel.sprite.scale.set(.078, .022, 1);
+  group.add(comHalo, comMarker, comStem, comGround, comLabel.sprite);
+  for (const node of [comHalo, comMarker, comStem, comGround, comLabel.sprite]) node.visible = false;
 
   const force = new Float64Array(6);
   const direction = new THREE.Vector3();
   const origin = new THREE.Vector3();
   const stats = { vertical: 0, max: 0, contacts: 0, comHeight: 0, weight: 0 };
+  const contactSamples = [];
+  const contactGroups = new Map();
   let enabled = false;
+  let darkTheme = false;
   let cachedModel = null;
   let ballBodyId = -1;
   let lastSample = 0;
@@ -105,7 +190,7 @@ export function createPhysicsLens({ scene, getRobot, getContext }) {
     }
   }
 
-  function placeArrow(entry, point, vector, length) {
+  function placeArrow(entry, ring, point, vector, length, magnitude, showLabel) {
     entry.arrow.position.copy(point);
     entry.arrow.quaternion.setFromUnitVectors(UP, vector);
     const headLength = Math.min(HEAD_LENGTH, length * .5);
@@ -113,36 +198,89 @@ export function createPhysicsLens({ scene, getRobot, getContext }) {
     entry.shaft.scale.set(SHAFT_RADIUS, shaftLength, SHAFT_RADIUS);
     entry.head.position.set(0, shaftLength, 0);
     entry.head.scale.set(HEAD_RADIUS, headLength, HEAD_RADIUS);
+    entry.glowShaft.scale.set(SHAFT_RADIUS * 2.4, shaftLength, SHAFT_RADIUS * 2.4);
+    entry.glowHead.position.set(0, shaftLength, 0);
+    entry.glowHead.scale.set(HEAD_RADIUS * 1.8, headLength * 1.08, HEAD_RADIUS * 1.8);
+    entry.label.sprite.position.set(0, length * .58, 0);
+    entry.label.sprite.visible = showLabel;
+    if (showLabel) entry.label.setText(`${Math.round(magnitude)} N`);
     entry.arrow.visible = true;
+    ring.position.copy(point).addScaledVector(vector, .001);
+    ring.quaternion.setFromUnitVectors(Z_UP, vector);
+    ring.visible = true;
   }
 
   function hideArrows(from = 0) {
-    for (let index = from; index < arrows.length; index += 1) arrows[index].arrow.visible = false;
+    for (let index = from; index < arrows.length; index += 1) {
+      arrows[index].arrow.visible = false;
+      contactRings[index].visible = false;
+    }
   }
 
-  /** 机身半透明化。材质会被换肤重建，所以标记写在材质上，每帧补一遍即可。 */
+  /**
+   * 烟灰半透明本体 + 菲涅尔轮廓光。只包裹现有材质的编译钩子，
+   * 保留外观规则的配色 shader；关闭时连颜色、透明度和编译钩子一起恢复。
+   */
   function applyGhost(on) {
     const robot = getRobot();
     if (!robot) return;
     robot.traverse((node) => {
       if (!node.isMesh || !node.material) return;
-      const material = node.material;
-      if (on) {
-        if (material.userData.lensGhost) return;
-        material.userData.lensGhost = {
-          transparent: material.transparent, opacity: material.opacity, depthWrite: material.depthWrite,
-        };
-        material.transparent = true;
-        material.opacity = GHOST_OPACITY;
-        material.depthWrite = true;
-        material.needsUpdate = true;
-      } else if (material.userData.lensGhost) {
-        const base = material.userData.lensGhost;
-        material.transparent = base.transparent;
-        material.opacity = base.opacity;
-        material.depthWrite = base.depthWrite;
-        material.userData.lensGhost = null;
-        material.needsUpdate = true;
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      for (const material of materials) {
+        if (on) {
+          if (material.userData.lensGhost) continue;
+          const base = {
+            transparent: material.transparent, opacity: material.opacity, depthWrite: material.depthWrite,
+            color: material.color?.clone(), emissive: material.emissive?.clone(),
+            emissiveIntensity: material.emissiveIntensity, roughness: material.roughness,
+            metalness: material.metalness, envMapIntensity: material.envMapIntensity,
+            onBeforeCompile: material.onBeforeCompile, customProgramCacheKey: material.customProgramCacheKey,
+          };
+          material.userData.lensGhost = base;
+          material.transparent = true;
+          material.opacity = darkTheme ? .28 : GHOST_OPACITY;
+          material.depthWrite = true;
+          material.color?.set(darkTheme ? 0x80959d : 0x3e4b50);
+          material.emissive?.set(darkTheme ? 0x16282e : 0x0b1417);
+          if ("emissiveIntensity" in material) material.emissiveIntensity = .12;
+          if ("roughness" in material) material.roughness = .48;
+          if ("metalness" in material) material.metalness = .08;
+          if ("envMapIntensity" in material) material.envMapIntensity = .35;
+          if (material.isMeshStandardMaterial) {
+            material.onBeforeCompile = function (shader, renderer) {
+              base.onBeforeCompile?.call(this, shader, renderer);
+              shader.fragmentShader = shader.fragmentShader.replace(
+                "#include <opaque_fragment>",
+                `
+                float lensFresnel = pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 2.35);
+                outgoingLight = mix(outgoingLight, vec3(0.040, 0.055, 0.060), 0.44);
+                outgoingLight += vec3(0.56, 0.78, 0.82) * lensFresnel * 1.05;
+                #include <opaque_fragment>
+                `,
+              );
+            };
+            material.customProgramCacheKey = function () {
+              return `${base.customProgramCacheKey?.call(this) || this.type}|physics-lens-rim-v1`;
+            };
+          }
+          material.needsUpdate = true;
+        } else if (material.userData.lensGhost) {
+          const base = material.userData.lensGhost;
+          material.transparent = base.transparent;
+          material.opacity = base.opacity;
+          material.depthWrite = base.depthWrite;
+          if (base.color && material.color) material.color.copy(base.color);
+          if (base.emissive && material.emissive) material.emissive.copy(base.emissive);
+          if ("emissiveIntensity" in material) material.emissiveIntensity = base.emissiveIntensity;
+          if ("roughness" in material) material.roughness = base.roughness;
+          if ("metalness" in material) material.metalness = base.metalness;
+          if ("envMapIntensity" in material) material.envMapIntensity = base.envMapIntensity;
+          material.onBeforeCompile = base.onBeforeCompile;
+          material.customProgramCacheKey = base.customProgramCacheKey;
+          material.userData.lensGhost = null;
+          material.needsUpdate = true;
+        }
       }
     });
   }
@@ -179,19 +317,34 @@ export function createPhysicsLens({ scene, getRobot, getContext }) {
     stats.weight = weight;
     if (mass > 0) {
       cx /= mass; cy /= mass; cz /= mass;
+      comHalo.position.set(cx, cy, cz);
       comMarker.position.set(cx, cy, cz);
-      comStem.position.set(cx, cy, 0);
-      comStem.scale.set(.003, Math.max(cz, 1e-3), .003);
+      comLabel.sprite.position.set(cx, cy, cz + .035);
+      comGround.position.set(cx, cy, .003);
+      const positions = comStem.geometry.attributes.position;
+      positions.setXYZ(0, cx, cy, cz);
+      positions.setXYZ(1, cx, cy, .003);
+      positions.needsUpdate = true;
+      comStem.geometry.computeBoundingSphere();
+      comStem.computeLineDistances();
+      comHalo.visible = true;
       comMarker.visible = true;
       comStem.visible = true;
+      comGround.visible = true;
+      comLabel.sprite.visible = true;
     } else {
+      comHalo.visible = false;
       comMarker.visible = false;
       comStem.visible = false;
+      comGround.visible = false;
+      comLabel.sprite.visible = false;
     }
     stats.comHeight = mass > 0 ? cz : 0;
 
     // 接触力：只要"机器人 ↔ 别的物体"的接触，两个都是机器人（或都是环境）的不画。
-    let vertical = 0, maxForce = 0, drawn = 0, involved = 0;
+    let vertical = 0, maxForce = 0, involved = 0;
+    contactSamples.length = 0;
+    contactGroups.clear();
     const efc = data.efc_force;
     const cone = model.opt.cone;
     const vector = data.contact;
@@ -216,12 +369,21 @@ export function createPhysicsLens({ scene, getRobot, getContext }) {
           involved += 1;
           vertical += fz;
           if (magnitude > maxForce) maxForce = magnitude;
-          if (drawn < MAX_ARROWS && weight > 0) {
-            direction.set(fx / magnitude, fy / magnitude, fz / magnitude);
-            origin.set(contact.pos[0], contact.pos[1], contact.pos[2]);
-            const length = Math.min(MAX_LENGTH, Math.max(MIN_LENGTH, (magnitude / weight) * LENGTH_PER_WEIGHT));
-            placeArrow(arrows[drawn], origin, direction, length);
-            drawn += 1;
+          if (weight > 0) {
+            const bodyId = model.geom_bodyid[robot2 ? contact.geom2 : contact.geom1];
+            let sample = contactGroups.get(bodyId);
+            if (!sample) {
+              sample = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, magnitude: 0, contactWeight: 0 };
+              contactGroups.set(bodyId, sample);
+            }
+            // 同一刚性连杆的多个接触点合成一个合力；作用点按各接触力大小加权。
+            sample.x += contact.pos[0] * magnitude;
+            sample.y += contact.pos[1] * magnitude;
+            sample.z += contact.pos[2] * magnitude;
+            sample.fx += fx;
+            sample.fy += fy;
+            sample.fz += fz;
+            sample.contactWeight += magnitude;
           }
         } finally {
           contact.delete?.();
@@ -230,10 +392,42 @@ export function createPhysicsLens({ scene, getRobot, getContext }) {
     } finally {
       vector.delete?.();
     }
+    // 小接触点很多时优先画真正承担载荷的箭头，避免先到的微弱接触挤掉主支撑力。
+    for (const sample of contactGroups.values()) {
+      sample.magnitude = Math.hypot(sample.fx, sample.fy, sample.fz);
+      if (!(sample.magnitude > 1e-3) || !(sample.contactWeight > 0)) continue;
+      sample.x /= sample.contactWeight;
+      sample.y /= sample.contactWeight;
+      sample.z /= sample.contactWeight;
+      contactSamples.push(sample);
+    }
+    contactSamples.sort((a, b) => b.magnitude - a.magnitude);
+    const drawn = Math.min(MAX_ARROWS, contactSamples.length);
+    for (let index = 0; index < drawn; index += 1) {
+      const sample = contactSamples[index];
+      direction.set(sample.fx / sample.magnitude, sample.fy / sample.magnitude, sample.fz / sample.magnitude);
+      origin.set(sample.x, sample.y, sample.z);
+      const length = Math.min(MAX_LENGTH, Math.max(MIN_LENGTH, (sample.magnitude / weight) * LENGTH_PER_WEIGHT));
+      placeArrow(arrows[index], contactRings[index], origin, direction, length, sample.magnitude, index < LABEL_ARROWS);
+    }
     hideArrows(drawn);
     stats.vertical = vertical;
     stats.max = maxForce;
     stats.contacts = involved;
+  }
+
+  function setDark(next) {
+    const value = Boolean(next);
+    if (darkTheme === value) return;
+    darkTheme = value;
+    forceMaterial.color.setHex(value ? 0x8ee8f2 : FORCE_COLOR);
+    contactMaterial.color.copy(forceMaterial.color);
+    comMaterial.color.setHex(value ? 0xe8fdff : COM_COLOR);
+    stemMaterial.color.copy(forceMaterial.color);
+    for (const entry of arrows) entry.label.setDark(value);
+    comLabel.setDark(value);
+    // 本体轮廓也要适应新背景；关闭透镜时不触碰普通外观。
+    if (enabled) { applyGhost(false); applyGhost(true); }
   }
 
   function setEnabled(next) {
@@ -242,8 +436,11 @@ export function createPhysicsLens({ scene, getRobot, getContext }) {
     group.visible = enabled;
     if (!enabled) {
       hideArrows();
+      comHalo.visible = false;
       comMarker.visible = false;
       comStem.visible = false;
+      comGround.visible = false;
+      comLabel.sprite.visible = false;
     }
     applyGhost(enabled);
     return enabled;
@@ -254,6 +451,7 @@ export function createPhysicsLens({ scene, getRobot, getContext }) {
     stats,
     update,
     setEnabled,
+    setDark,
     isEnabled: () => enabled,
   };
 }

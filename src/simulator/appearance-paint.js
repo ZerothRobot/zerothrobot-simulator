@@ -35,10 +35,33 @@ export class PartPaint {
     }));
     this.regions = (part.regions || []).map((region) => this.#region(region));
     this.decals = (part.decals || []).map((decal) => this.#decal(decal));
+    this.textures = (part.textures || []).map((texture) => {
+      const axis = texture.axis || "z";
+      const axisIndex = AXIS_INDEX[axis];
+      const [uAxis, vAxis] = PLANE_AXES[axis];
+      const center = texture.center || [0, 0];
+      const size = texture.size || [.02, .02];
+      return {
+        axis: axisIndex,
+        u: AXIS_INDEX[uAxis],
+        v: AXIS_INDEX[vAxis],
+        face: texture.side === "-" ? this.low[axisIndex] : this.high[axisIndex],
+        depth: this.span[axisIndex] * .5,
+        center: [Number(center[0]), Number(center[1])],
+        size: [Math.max(1e-6, Number(size[0])), Math.max(1e-6, Number(size[1]))],
+        src: String(texture.src),
+      };
+    });
+    // 可选：只给命中的涂装区域覆盖 PBR，未命中的零件底色仍使用材质自身档位。
+    // 用于黑色面罩/黑色手部的局部反光，不把银色头壳或前臂一起变成镜面。
+    this.finish = part.finish ? {
+      roughness: Number(part.finish.roughness),
+      metalness: Number(part.finish.metalness),
+    } : null;
   }
 
   get hasRules() {
-    return this.blocks.length > 0 || this.regions.length > 0 || this.decals.length > 0;
+    return this.blocks.length > 0 || this.regions.length > 0 || this.decals.length > 0 || this.textures.length > 0;
   }
 
   #region(region) {
@@ -107,6 +130,13 @@ export class PartPaint {
       let value = Math.abs(p[decal.axis] - decal.face) - decal.depth;
       const du = (n[decal.u] - decal.centerU) / decal.radiusU;
       const dv = (n[decal.v] - decal.centerV) / decal.radiusV;
+      if (decal.shape === "rounded") {
+        const radius = .36;
+        const qx = Math.abs(du) - (1 - radius);
+        const qy = Math.abs(dv) - (1 - radius);
+        const rounded = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius;
+        return Math.max(value, rounded * Math.min(decal.radiusU * this.span[decal.u], decal.radiusV * this.span[decal.v]));
+      }
       if (decal.shape === "square" || decal.shape === "bar") {
         value = Math.max(value, Math.abs(p[decal.u] - this.low[decal.u] - (decal.centerU + 0.5) * this.span[decal.u]),
           Math.abs(p[decal.v] - this.low[decal.v] - (decal.centerV + 0.5) * this.span[decal.v]) - decal.radiusV * this.span[decal.v]);
@@ -164,6 +194,14 @@ export class PartPaint {
       const du = (n[decal.u] - decal.centerU) / decal.radiusU;
       const dv = (n[decal.v] - decal.centerV) / decal.radiusV;
       const shape = decal.shape;
+      if (shape === "rounded") {
+        const radius = .36;
+        const qx = Math.abs(du) - (1 - radius);
+        const qy = Math.abs(dv) - (1 - radius);
+        const rounded = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius;
+        if (rounded <= 0) return decal.color;
+        continue;
+      }
       if (shape === "square" || shape === "bar") {
         if (Math.abs(du) <= 1 && Math.abs(dv) <= 1) return decal.color;
         continue;
@@ -220,7 +258,7 @@ export function shaderUniforms(paint) {
     color: hexToRgb(region.color),
   }));
   const decals = paint.decals.map((decal) => ({
-    shape: decal.shape === "ring" ? 1 : decal.shape === "square" || decal.shape === "bar" ? 2 : 0,
+    shape: decal.shape === "ring" ? 1 : decal.shape === "square" || decal.shape === "bar" ? 2 : decal.shape === "rounded" ? 3 : 0,
     axis: decal.axis,
     u: decal.u,
     v: decal.v,
@@ -231,13 +269,25 @@ export function shaderUniforms(paint) {
     inner: decal.inner,
     color: hexToRgb(decal.color),
   }));
+  const textures = paint.textures.map((texture) => ({
+    axis: texture.axis,
+    u: texture.u,
+    v: texture.v,
+    face: texture.face,
+    depth: texture.depth,
+    center: texture.center.slice(),
+    size: texture.size.slice(),
+    src: texture.src,
+  }));
   return {
     low: paint.low.slice(),
     span: paint.span.slice(),
     base: hexToRgb(paint.base),
+    finish: paint.finish ? { ...paint.finish } : null,
     blocks,
     regions,
     decals,
+    textures,
   };
 }
 

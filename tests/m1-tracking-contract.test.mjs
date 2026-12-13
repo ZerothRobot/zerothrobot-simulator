@@ -193,8 +193,8 @@ async function createClosedLoop() {
     const path = new URL(`../public/robot/m1_edu/physics/${file}`, import.meta.url);
     if (existsSync(path)) vfs.addBuffer(file, new Uint8Array(readFileSync(path)));
   }
-  // 与应用 terrainXml 的地面盒同参数。
-  const xml = stripped.xml.replace("</worldbody>", '<geom name="floor" type="box" pos="0 0 -0.08" size="11 9 0.08" friction="0.9 0.1 0.1" solref="0.02 1" solimp="0.9 0.95 0.001" contype="1" conaffinity="1" /></worldbody>');
+  // 与应用 terrainXml 一致：MuJoCo 无限平面，不再使用有限地面盒。
+  const xml = stripped.xml.replace("</worldbody>", '<geom name="floor" type="plane" pos="0 0 0" size="0 0 0.01" friction="0.9 0.1 0.1" solref="0.02 1" solimp="0.9 0.95 0.001" contype="1" conaffinity="1" /></worldbody>');
   const model = mujoco.MjModel.from_xml_string(xml, vfs);
   const data = new mujoco.MjData(model);
   const jointAddresses = m1EduJointNames.map((name) => ({ qpos: model.jnt(name).qposadr, dof: model.jnt(name).dofadr }));

@@ -10,7 +10,6 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
 import { TERRAIN_AREA } from "./config.js";
-import { GROUND_MARGIN } from "./terrain-model.js";
 import { QUALITY_PROFILES } from "./quality.js";
 
 export function createScene(mount, profile = QUALITY_PROFILES.full) {
@@ -24,7 +23,7 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   let dprCap = profile.dpr;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, dprCap));
   renderer.shadowMap.enabled = profile.shadows;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   // 色调映射：没有它，高光直接截断，亮部塑料感；Neutral 保留配色本身的色相（球场绿、机身红不被压灰）。
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1;
@@ -66,11 +65,9 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   const key = new THREE.DirectionalLight(0xffffff, 2.15);
   key.position.set(3.5, -0.3, 5);
   key.castShadow = profile.shadows;
-  // 阴影相机原来是默认的 ±5 正交框、512 贴图，而且光源钉在世界原点：
-  // 机器人一走远，阴影就被相机边界切掉/拉花（截图里那道黑楔子就是这么来的）。
-  // 现在正交框收到 ±shadowHalf、贴图给到 2048，并且框默认钉在原点不跟着机器人走（见 followLight）。
-  // 框半宽按场景给：足球场 ±3.2 m（罩住球场 + 围挡 + 它们的影子，纹素 3.1 mm），
-  // 其余场景 ±5 m（罩住整块 10 x 8 m 场地，纹素 4.9 mm）。setShadowExtent 切换。
+  // 阴影使用局部高质量窗口：2048 贴图 + 按场景设置的正交半宽。
+  // 窗口中心始终跟随机器人，并按光空间纹素吸附，远离原点后也不会被裁掉。
+  // 足球场 ±3.2 m（纹素 3.1 mm），其余场景 ±5 m（纹素 4.9 mm）。
   let shadowHalf = 3.2;
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.camera.left = -shadowHalf;
@@ -81,25 +78,20 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   key.shadow.camera.far = 18;
   key.shadow.bias = -0.0004;
   key.shadow.normalBias = 0.006;
+  key.shadow.radius = 5;
   scene.add(key);
   const keyTarget = new THREE.Object3D();
   scene.add(keyTarget);
   key.target = keyTarget;
-  // 主光从机器人正前方偏右打过来。旧方向 (2,-3,5) 和默认机位几乎同方位：
-  // 影子正好躲在机器人身后（默认机位下根本看不见），机身也被拍成正面平光。
-  // 方向定死，位置只做平移（平行光平移不改变受光）。
-  const LIGHT_OFFSET = new THREE.Vector3(3.5, -0.3, 5);
-  // 阴影框的纹素网格：方向固定 → 光空间两轴也是固定的。框万一要跟着机器人平移，
-  // 把中心吸附到整纹素，否则静态物体（围挡/球门）的影子每帧都被按亚纹素量重新采样，边缘会跟着机器人"游"。
+  // 主光方向固定，位置只随机器人平移（平行光平移不改变受光）。
+  const LIGHT_OFFSET = new THREE.Vector3(2.4, -1.6, 7);
+  // 阴影框的纹素网格：方向固定 → 光空间两轴也是固定的。
+  // 中心吸附到整纹素，避免静态物体的影子因亚纹素平移而游动。
   const lightZ = LIGHT_OFFSET.clone().normalize();
   const lightX = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), lightZ).normalize();
   const lightY = new THREE.Vector3().crossVectors(lightZ, lightX);
-  // 机器人在这个范围内（|x| ≤ lazy.x、|y| ≤ lazy.y）时阴影框钉在原点：整场影子一个纹素都不动，
-  // 也不会出现"框边扫到围挡/箱子、影子突然冒出来/消失"；真走出去了才跟着走。
-  let shadowLazy = { x: 3.2, y: 2.6 };
   const shadowCenter = new THREE.Vector3();
-  const setShadowExtent = (half, lazy) => {
-    if (lazy && Number.isFinite(lazy.x) && Number.isFinite(lazy.y)) shadowLazy = { x: lazy.x, y: lazy.y };
+  const setShadowExtent = (half) => {
     const next = Math.max(1, Number(half) || shadowHalf);
     if (next === shadowHalf) return;
     shadowHalf = next;
@@ -151,15 +143,11 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     return changed;
   };
   applyLighting(profile.pbr !== false);
-  // 每帧把轮廓光 / 光池 / 光环搬到机器人身上；主光（投影）只在机器人走出阴影框时才动。
-  // 机器人在场地内时阴影框钉在原点（静态影子零游动、零 popping）；出界才跟着走，并吸附到整纹素。
+  // 每帧把轮廓光 / 光池 / 光环与阴影窗口搬到机器人身上。
+  // 阴影中心不设置活动区上限；地面、网格和天穹同步延展，离开原点后画面与碰撞仍一致。
   const followLight = (position) => {
     if (!position) return;
-    shadowCenter.set(
-      Math.min(shadowLazy.x, Math.max(-shadowLazy.x, position.x)),
-      Math.min(shadowLazy.y, Math.max(-shadowLazy.y, position.y)),
-      0,
-    );
+    shadowCenter.set(position.x, position.y, 0);
     const texel = (2 * shadowHalf) / key.shadow.mapSize.x;
     const u = shadowCenter.dot(lightX);
     const v = shadowCenter.dot(lightY);
@@ -173,13 +161,15 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     rimTarget.updateMatrixWorld();
     pool.position.set(position.x, position.y, 0.004);
     ring.position.set(position.x, position.y, 0.005);
+    followGround(orbit.target);
+    dome.position.copy(camera.position);
   };
 
-  // 可见地面 = 物理地面：两者都用 TERRAIN_AREA + GROUND_MARGIN。
-  // 这样"看得见的地方都真能走"，不需要额外画什么安全带/警告框，
-  // 也不会出现"画面里没地面了却还在走"。
-  const floorWidth = (TERRAIN_AREA.x + GROUND_MARGIN) * 2;
-  const floorDepth = (TERRAIN_AREA.y + GROUND_MARGIN) * 2;
+  // 视觉地面是随观察中心移动的 160 m 窗口，物理侧则是 MuJoCo 无限平面。
+  // 窗口半宽 80 m，大于 60 m 的雾终点，因此任何边缘都会在进入视野前完全融入天穹。
+  // 纹理和网格按世界坐标吸附，移动窗口时不会出现纹理滑动或网格跳变。
+  const floorWidth = 160;
+  const floorDepth = 160;
   // 场地推荐范围（内圈）：起点/障碍布局都在这个范围内。
   const playWidth = TERRAIN_AREA.x * 2;
   const playDepth = TERRAIN_AREA.y * 2;
@@ -219,7 +209,7 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
         const grain = lattice(x, y) - .5;
         const seam = (x < 2 || y < 2) ? -.035 : 0;
         // 斑驳与颗粒都收到"看不出但能感觉到"的程度：幅度一大，哑光地面就显脏、显油。
-        const byte = Math.max(0, Math.min(255, Math.round((.95 + (big - .5) * .07 + grain * .028 + seam) * 255)));
+        const byte = Math.max(0, Math.min(255, Math.round((.97 + (big - .5) * .025 + grain * .012 + seam) * 255)));
         const i = (y * size + x) * 4;
         px[i] = byte;
         px[i + 1] = byte;
@@ -235,13 +225,43 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     texture.repeat.set(floorWidth / FLOOR_TILE, floorDepth / FLOOR_TILE);
     return texture;
   })();
+  // 暗色专用 MuJoCo 风格棋盘格：一张 2 m 周期贴图包含四块 1 m 方格。
+  // 颜色直接写在 sRGB 贴图中，和浅色地面的中性颜色乘子完全分离，切换主题不会互相染色。
+  const darkFloorDetail = (() => {
+    const size = 512;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    const half = size / 2;
+    const colors = ["#293f54", "#223549"];
+    for (let y = 0; y < 2; y += 1) {
+      for (let x = 0; x < 2; x += 1) {
+        ctx.fillStyle = colors[(x + y) % 2];
+        ctx.fillRect(x * half, y * half, half, half);
+      }
+    }
+    ctx.strokeStyle = "rgba(157, 194, 216, .28)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (const position of [1, half, size - 1]) {
+      ctx.moveTo(position, 0); ctx.lineTo(position, size);
+      ctx.moveTo(0, position); ctx.lineTo(size, position);
+    }
+    ctx.stroke();
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 8;
+    texture.repeat.set(floorWidth / FLOOR_TILE, floorDepth / FLOOR_TILE);
+    return texture;
+  })();
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(floorWidth, floorDepth),
-    // 地面是哑光（specularIntensity = 0）：平行光在掠射角下会在整片远处地面上拖出一大片发白的高光，
-    // 轮廓光（+y 侧）尤其明显——相机在机器人后上方朝北看时，暗场地面被洗成浅灰、像起了雾。
-    // 那是布光副作用不是质感，所以地面和场地道具一律不吃高光，只留漫反射 + 环境漫射。
-    // 既然不吃高光，粗糙度贴图也就没有意义（它只影响高光的形状），只留颜色乘子。
-    new THREE.MeshPhysicalMaterial({ color: 0xd7ded2, roughness: 0.94, map: floorDetail, specularIntensity: 0 }),
+    // 浅色保持哑光，避免掠射高光把近白地面洗得过曝；暗色由 setStageTheme 单独给少量高光，
+    // 配合较高的粗糙度只保留宽而弱的地面光泽，不做镜面反射，也不改变机器人材质。
+    new THREE.MeshPhysicalMaterial({ color: 0xd7ded2, roughness: 0.94, map: floorDetail, specularIntensity: 0, emissive: 0xffffff, emissiveIntensity: 0 }),
   );
   floor.receiveShadow = true;
   floor.position.z = -0.002;
@@ -263,7 +283,7 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
 
   // 网格只做"距离感"的参考：1 m 一道（原来 0.5 m，线密了远处会起摩尔纹、也抢主体），
   // 颜色比地面只亮一档，坐标轴是再亮一档的中性线。亮线 + 青色坐标轴是上一个十年的科幻风，去掉。
-  const gridStep = 1;
+  const gridStep = 2;
   const gridPositions = [];
   const gridColors = [];
   const addGridLine = (x1, y1, x2, y2) => {
@@ -288,21 +308,19 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   scene.add(grid);
 
   // 舞台配色跟随主题。
-  // dark 是"墨色摄影棚"：背景近黑（和界面的纯黑面板同族），地平线只抬一档让远处地面有落点；
-  // 地面是中深石墨、哑光，网格是 1 m 一道的暗线（坐标轴再亮一档，不带色）。
-  // 之前是深蓝底 + 青色霓虹网格 + 墙面灯条 / 大屏 / 货架 / 地面假倒影 + 脚下加色光池：
-  // 蓝色霓虹是上一个十年的科幻风，柔光叠在地面上又显得"湿"，和现在黑底像素体的界面语言也不搭。
+  // dark 保留墨色天穹，地面单独采用 MuJoCo 式深蓝灰棋盘格；
+  // 高光只用于形成宽而弱的地表光泽，机器人仍沿用原有哑光材质。
   // light 是"纸面摄影棚"：背景与界面浅色同族，地面压到中浅灰（白色地面在线性空间会被布光推到过曝）。
   const STAGE_THEMES = {
     dark: {
-      background: "#0b0c0e", floor: 0x23262b, floorRoughness: .92, border: 0x2c3037, axis: 0x4b525c, line: 0x353a42,
+      background: "#0b0c0e", floor: 0xffffff, floorRoughness: .64, floorSpecular: .1, border: 0x2c3037, axis: 0x70879a, line: 0x4c657a,
       fogNear: 14, fogFar: 48, pool: .15, ring: .62,
       skyTop: "#050607", skyHorizon: "#101215", skyBottom: "#07080a",
     },
     light: {
-      background: "#e7eaed", floor: 0xd6dade, floorRoughness: .95, border: 0x9aa3ad, axis: 0x8f9aa5, line: 0xc3c9d0,
-      fogNear: 22, fogFar: 60, pool: 0, ring: 0,
-      skyTop: "#dde2e8", skyHorizon: "#e7eaed", skyBottom: "#dfe4e9",
+      background: "#f6f6f4", floor: 0xf6f6f3, floorRoughness: .97, floorSpecular: 0, border: 0xd8dcd6, axis: 0xb9c2ba, line: 0xc6ccc6,
+      fogNear: 14, fogFar: 48, pool: 0, ring: 0,
+      skyTop: "#f5f5f3", skyHorizon: "#f6f6f4", skyBottom: "#f4f5f2",
     },
   };
   // 天穹：一张竖向渐变贴图罩在球内壁上，地平线处最亮。
@@ -331,6 +349,43 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   scene.add(dome);
   const axisScratch = new THREE.Color();
   const lineScratch = new THREE.Color();
+  function updateGridColors() {
+    // Float32BufferAttribute 会复制构造数组，必须写 attribute.array 才会更新显存。
+    const gridColorArray = gridColorAttribute.array;
+    for (let index = 0; index < gridIsAxis.length; index += 1) {
+      const color = gridIsAxis[index] ? axisScratch : lineScratch;
+      const offset = index * 6;
+      gridColorArray[offset] = color.r; gridColorArray[offset + 1] = color.g; gridColorArray[offset + 2] = color.b;
+      gridColorArray[offset + 3] = color.r; gridColorArray[offset + 4] = color.g; gridColorArray[offset + 5] = color.b;
+    }
+    gridColorAttribute.needsUpdate = true;
+  }
+  function followGround(position) {
+    // 地面窗口按 2 m 贴图周期吸附；offset 抵消窗口平移，纹理在世界空间保持固定。
+    const floorX = Math.round(position.x / FLOOR_TILE) * FLOOR_TILE;
+    const floorY = Math.round(position.y / FLOOR_TILE) * FLOOR_TILE;
+    if (floor.position.x !== floorX || floor.position.y !== floorY) {
+      floor.position.x = floorX;
+      floor.position.y = floorY;
+      floorDetail.offset.set(floorX / FLOOR_TILE, floorY / FLOOR_TILE);
+      darkFloorDetail.offset.set(floorX / FLOOR_TILE, floorY / FLOOR_TILE);
+    }
+    // 网格按 1 m 周期吸附；重新判断世界坐标轴，避免坐标轴颜色随窗口一起搬走。
+    const gridX = Math.round(position.x / gridStep) * gridStep;
+    const gridY = Math.round(position.y / gridStep) * gridStep;
+    if (grid.position.x !== gridX || grid.position.y !== gridY) {
+      grid.position.x = gridX;
+      grid.position.y = gridY;
+      const verticalCount = floorWidth / gridStep + 1;
+      for (let index = 0; index < gridIsAxis.length; index += 1) {
+        const worldCoordinate = index < verticalCount
+          ? gridX - floorWidth / 2 + index * gridStep
+          : gridY - floorDepth / 2 + (index - verticalCount) * gridStep;
+        gridIsAxis[index] = Math.abs(worldCoordinate) < 1e-6;
+      }
+      updateGridColors();
+    }
+  }
   // 地面"光池"：一张加色混合的径向渐变面片，跟着机器人走。
   // 比再加一盏聚光灯便宜得多（不多一路逐像素光照、不多一张阴影贴图），
   // 却能让暗场地面有一圈被照亮的感觉：机器人脚下有落点，远处自然暗下去。
@@ -459,6 +514,15 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     const diameter = Math.max(.45, Math.min(1.6, (height || .4) * 2.4));
     ring.scale.setScalar(diameter / RING_DIAMETER);
   };
+  const applyFloorAppearance = () => {
+    const theme = stageDark ? STAGE_THEMES.dark : STAGE_THEMES.light;
+    floor.material.color.setHex(theme.floor);
+    floor.material.map = stageDark ? darkFloorDetail : floorDetail;
+    floor.material.specularIntensity = theme.floorSpecular;
+    floor.material.needsUpdate = true;
+    // 普通场景与足球场外共用同一地表材质；仅场内草皮使用独立贴图。
+    floor.material.emissiveIntensity = stageDark ? 0 : .18;
+  };
   scene.fog = new THREE.Fog(0x050607, 9, 30);
   const setStageTheme = (dark) => {
     const theme = dark ? STAGE_THEMES.dark : STAGE_THEMES.light;
@@ -480,7 +544,7 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     ringBase = theme.ring;
     ring.material.opacity = ringBase;
     ring.visible = ringBase > 0;
-    floor.material.color.setHex(theme.floor);
+    applyFloorAppearance();
     floor.material.roughness = theme.floorRoughness;
     // 围墙跟着主题走：墙脚比雾色 / 地平线亮一档，远处才有一条能读出来的墙；再往上淡回天色。
     // 暗场的墙不能压到纯黑：相机压低时（表演机位）机器人的头会落在墙面上，黑色机身 / 黑色头部会和纯黑背景糊成一片。
@@ -489,19 +553,13 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
       ? wallTexture([[0, "rgba(44,48,55,1)"], [.3, "rgba(30,33,38,1)"], [.72, "rgba(18,20,23,.7)"], [1, "rgba(12,13,15,0)"]])
       : wallTexture([[0, "rgba(196,203,211,1)"], [.45, "rgba(214,220,226,.9)"], [1, "rgba(226,231,236,0)"]]);
     wallMaterial.needsUpdate = true;
+    // 浅色展示只保留地面、网格和真实接触阴影；围墙与推荐范围框不再围出一块“面板”。
+    arena.visible = dark;
+    border.visible = dark;
     border.material.color.setHex(theme.border);
     axisScratch.setHex(theme.axis);
     lineScratch.setHex(theme.line);
-    // 注意：Float32BufferAttribute 构造时会把传入的数组复制一份，所以必须写 attribute.array；
-    // 写外层的 gridColors 不会进显存——之前那样写，网格线一直是纯黑（暗场看不出来、浅场是一张黑网）。
-    const gridColorArray = gridColorAttribute.array;
-    for (let index = 0; index < gridIsAxis.length; index += 1) {
-      const color = gridIsAxis[index] ? axisScratch : lineScratch;
-      const offset = index * 6;
-      gridColorArray[offset] = color.r; gridColorArray[offset + 1] = color.g; gridColorArray[offset + 2] = color.b;
-      gridColorArray[offset + 3] = color.r; gridColorArray[offset + 4] = color.g; gridColorArray[offset + 5] = color.b;
-    }
-    gridColorAttribute.needsUpdate = true;
+    updateGridColors();
   };
   setStageTheme(false);
 

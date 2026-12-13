@@ -83,7 +83,7 @@ const GROUP_CHAINS = [
 //     于是瓷白/蓝白这类白漆皮肤被渲染成镀铬，银光闪闪、完全不像白漆。
 //   env：环境反射强度（需显式给材质挂环境贴图才生效，见 applyAppearance）。
 export const FINISHES = {
-  matte: { roughness: 1.35, metalness: .12, env: .9 },
+  matte: { roughness: 1.35, metalness: 0, env: 0 },
   satin: { roughness: 1, metalness: .3, env: 1.15 },
   gloss: { roughness: .6, metalness: .1, env: 1.3 },
   metallic: { roughness: .72, metalness: .74, env: 1.6 },
@@ -119,10 +119,10 @@ function resolvePart(skin, link) {
     .find(([key]) => key.toLowerCase() === String(link).toLowerCase())?.[1];
   if (part) {
     const group = groupEntry(skin, link);
-    return { color: part.color || group?.color, blocks: part.blocks || [], regions: part.regions || [], decals: part.decals || [] };
+    return { color: part.color || group?.color, blocks: part.blocks || [], regions: part.regions || [], decals: part.decals || [], textures: part.textures || [], finish: part.finish || null };
   }
   const group = groupEntry(skin, link);
-  return { color: group?.color, blocks: group?.blocks || [], regions: group?.regions || [], decals: group?.decals || [] };
+  return { color: group?.color, blocks: group?.blocks || [], regions: group?.regions || [], decals: group?.decals || [], textures: group?.textures || [] };
 }
 
 function setFlat(mesh, color) {
@@ -161,6 +161,7 @@ function applyRules(mesh, part) {
 export function applyAppearance(group, key, options = {}) {
   const skin = appearanceSkin(key);
   const finish = FINISHES[skin.finish] || FINISHES.satin;
+  const matte = skin.finish === "matte";
   const glow = Number(skin.glow) || 0;
   const environment = options.environment ?? null;
   const listedLinks = new Set([
@@ -177,7 +178,7 @@ export function applyAppearance(group, key, options = {}) {
     if (!role && !explicit) return;
     const part = resolvePart(skin, link);
     if (!part.color) return;
-    if (part.blocks.length || part.regions?.length || part.decals?.length) applyRules(node, part);
+    if (part.blocks.length || part.regions?.length || part.decals?.length || part.textures?.length) applyRules(node, part);
     else setFlat(node, part.color);
   });
   // 工艺与自发光在着色之后统一叠加：换皮肤只改这几个标量，不重建材质。
@@ -189,10 +190,12 @@ export function applyAppearance(group, key, options = {}) {
     const roleMetal = Math.min(1, Math.max(.25, role.metalness / PBR_ROLES.metal.metalness));
     // 没有环境贴图（轻量档）时金属没有反射来源，直接给高金属度会把机身渲染成一坨黑——
     // 所以把金属度压回漆面区间、粗糙度抬一点，只靠主光/半球光也能看出体积。
-    const roughness = environment
+    // 哑光外观在高低画质下保持一致：完全粗糙、非金属，并关闭环境反射。
+    // 直射光仍保留明暗层次，但不再形成可见的镜面高光。
+    const roughness = matte ? 1 : environment
       ? role.roughness * finish.roughness
       : Math.min(.62, Math.max(.3, role.roughness * finish.roughness + .12));
-    const metalness = environment
+    const metalness = matte ? 0 : environment
       ? finish.metalness * roleMetal
       : Math.min(.3, finish.metalness * roleMetal * .35);
     material.roughness = Math.min(1, Math.max(.08, roughness));

@@ -6,6 +6,7 @@
 
 :root {
   color-scheme: dark;
+  /* 控件配色跟随主题；首屏脚本与主程序也会同步 meta color-scheme。 */
 
   /* 舞台与面板：纯黑一档，面与面只靠发丝线分开 */
   --stage-0: #000000;
@@ -67,8 +68,9 @@
   --px-mono: "Fusion Pixel 12px Mono", "Noto Sans SC", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --display: "Doto", var(--px-12); /* 24 / 36 / 48px */
   --display-10: "Doto", var(--px-10); /* 20 / 30px */
-  --sans: var(--px-12);
-  --mono: var(--px-mono);
+  /* 与官网相同的角色分工：平滑正文、等宽标签、点阵标题。 */
+  --sans: "Google Sans Flex", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", "Noto Sans SC", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* 动效 */
   --ease: cubic-bezier(.2, .8, .2, 1);
@@ -109,40 +111,43 @@
 /* 浅色：官网的白底区块（黑字 + 青色标题 + 黑色胶囊）——同一套语言的浅色对应版。 */
 :root[data-theme="light"] {
   color-scheme: light;
-  --stage-0: #f4f5f6;
-  --stage-1: #f8f9fa;
+  color-scheme: light;
+  /* 官网白底区块：纸白、纯黑正文与中性灰辅助信息。 */
+  --stage-0: #f6f6f6;
+  --stage-1: #fafafa;
   --stage-2: #ffffff;
   --chrome: #ffffff;
-  --panel-top: #fffffffa;
-  --panel-bottom: #f7f8f9fa;
+  --panel-top: #ffffff;
+  --panel-bottom: #fafafa;
   --drawer-solid: #ffffff;
   --panel-flat: #ffffff;
-  --raised: #eff0f2;
-  --raised-hover: #e5e7ea;
+  --raised: #f1f2f0;
+  --raised-hover: #e8ebe8;
   --edge-light: transparent;
-  --hair: #e2e4e7;
-  --hair-strong: #c6cad0;
-  --text: #0a0c0e;
-  --text-dim: #3c4450;
-  --text-faint: #66738c;
-  /* 白底上的青要压暗才读得清（#077a8f 约 5:1）；实心底仍用官网的青。 */
-  --accent: #077a8f;
-  --accent-fill: #13c7da;
-  --accent-ink: #02181d;
-  --accent-soft: #13c7da24;
-  --accent-glow: #13c7da59;
-  --warm: #d9600a;
+  --hair: #e3e5e2;
+  --hair-strong: #c9ceca;
+  --text: #080a09;
+  --text-dim: #454c48;
+  --text-faint: #6d7570;
+  /* 官网主色 #6ad5e1 用于填充；浅底文字使用同色相的深青，保证对比度。 */
+  --accent: #007887;
+  --accent-fill: #6ad5e1;
+  --accent-hover: #56c7d3;
+  --accent-ink: #062228;
+  --accent-soft: #6ad5e12e;
+  --accent-glow: #6ad5e155;
+  --warm: #c85708;
   --warm-ink: #ffffff;
   --warm-soft: #d9600a1f;
-  --phys: #c2500c;
+  --phys: #147984;
   --ok: #15803d;
   --fail: #b91c1c;
-  --dot: #0a0c0e1a;
-  --dot-strong: #0a0c0e2e;
-  --hero-plate: #f4f5f6f2;
-  --callout: linear-gradient(175deg, #13c7da1f, #ffffff00);
-  --shadow: 0 18px 44px #0b16261f;
-  --shadow-panel: 0 14px 36px #0b16261f;
-  --shadow-raised: 0 6px 16px #0b16261a;
-  --vignette: radial-gradient(115% 88% at 50% 44%, transparent 60%, #0b16261c 100%);
+  --dot: #080a0914;
+  --dot-strong: #080a0926;
+  --hero-plate: #f6f6f6f2;
+  --callout: linear-gradient(175deg, #6ad5e124, #ffffff00);
+  --shadow: 0 12px 32px #15201a14;
+  --shadow-panel: 0 10px 28px #15201a12;
+  --shadow-raised: 0 5px 14px #15201a0d;
+  --vignette: radial-gradient(115% 88% at 50% 44%, transparent 64%, #15201a10 100%);
 }

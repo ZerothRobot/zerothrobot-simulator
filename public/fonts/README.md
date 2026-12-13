@@ -1,18 +1,18 @@
 # 自托管字体
 
-界面文字全部走随包的像素体（`src/simulator/fonts.css` 声明），展会机器与开发机渲染一致。
-排版语言取自 Zeroth 官网：点阵展示体 + 等宽标签；正文也换成像素体，界面里不再有平滑字体。
+字体角色与 Zeroth 官网一致：Doto 点阵展示标题、Google Sans Flex 平滑正文与按钮、IBM Plex Mono 等宽标签和读数。
+中文由 Noto Sans SC 与系统字体承接；缝合像素保留为展示标题的中文兜底。全部字体随包分发，运行时不依赖字体 CDN。
 
 | 家族 | 用途 | 字重 | 体积 | 许可 |
 | --- | --- | --- | --- | --- |
-| Doto | 展示体：拉丁字母与数字（点阵） | 可变 100–900 | 5 KB | OFL-1.1（`doto/OFL.md`） |
-| 缝合像素 12px 比例（Fusion Pixel Font） | 正文、按钮、选项 | 单字面，覆盖 100–900（不叠伪粗体） | 26 KB | OFL-1.1（`fusion-pixel/OFL.md`） |
-| 缝合像素 12px 等宽 | 读数与标签（等宽，数值不抖） | 单字面，覆盖 100–900 | 26 KB | 同上 |
-| 缝合像素 10px 比例 | 20 / 30px 的小标题 | 单字面，覆盖 100–900 | 23 KB | 同上 |
-| Noto Sans SC | 像素体缺字时的兜底 | 400–500、600、700–800 | 411 KB | OFL-1.1（`noto-sans-sc/OFL.txt`） |
+| Doto | 展示标题中的拉丁字母与数字 | 可变 100–900 | 5 KB | OFL-1.1（`doto/OFL.md`） |
+| Google Sans Flex | 正文、按钮与选项中的拉丁字母 | 可变 400–900 | 137 KB | OFL-1.1（`google-sans-flex/OFL.md`） |
+| IBM Plex Mono | 标签与读数中的拉丁字母和数字 | 400、500、600 | 45 KB | OFL-1.1（`ibm-plex-mono/OFL.md`） |
+| 缝合像素三套 | 中文展示标题与历史点阵组件 | 单字面 | 75 KB | OFL-1.1（`fusion-pixel/OFL.md`） |
+| Noto Sans SC | 中文正文与缺字兜底 | 400–800 | 411 KB | OFL-1.1（`noto-sans-sc/OFL.txt`） |
 
-合计约 491 KB。Doto 是 Google Fonts 的 `latin` 子集；四套汉字字体都是按界面用字裁剪的子集
-（清单见各自的 `characters-*.md` / `characters.md`）。
+合计约 673 KB。拉丁字体使用 Google Fonts 的 `latin` 子集；汉字字体按界面用字裁剪，
+清单见各自的 `characters-*.md` / `characters.md`。
 
 ## 像素体只能落在原生字号的整数倍上
 
@@ -54,10 +54,7 @@ node scripts/build-pixel-cjk-font.mjs
 - 缝合像素：TakWolf/fusion-pixel-font 发行包，按界面用字子集化。
 - 许可文件用 `.md` 落盘：本机 DLP 会把写进项目目录的 `.txt` 许可文件加密成乱码，`.md` 不会；许可正文一字不改。
 
-## 历史
+## 品牌同步
 
-早先只有等宽栈用到随包的 Sarasa UI SC，展示体与正文只把 `Barlow Condensed` / `Barlow` / `Roboto Mono`
-写进字体栈而没有分发，Windows 上整站回落到 Microsoft YaHei UI。之后统一为自托管的 Barlow Condensed /
-Barlow / Roboto Mono / Noto Sans SC 四套，再换成 Doto + 缝合像素 12px + Google Sans Flex + IBM Plex Mono +
-Noto Sans SC 五套（取 Zeroth 官网的排版语言）。2026-12 删掉 Google Sans Flex 与 IBM Plex Mono，正文与标签
-全部换成缝合像素（12px 比例 / 12px 等宽 / 10px 比例三套子集），Noto Sans SC 退为缺字兜底。
+2026-12 按 Zeroth 官网实际样式表恢复 Google Sans Flex 与 IBM Plex Mono，并保留 Doto 展示标题。
+正文不再强制像素化，以改善小字号、长文案和移动端的阅读体验。

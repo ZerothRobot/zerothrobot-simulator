@@ -234,32 +234,10 @@ export function elementBoxes(element) {
   return [placedBox(0, 0, height / 2, length / 2, width / 2, height / 2, kind === "wall" ? tr("矮墙") : tr("高台"))];
 }
 
-// 物理地面比可见地面各方向再外扩 1 m：宁可"走到边上还站得住"，也不要出现
-// "画面里还有地面、实际已经掉下去被重置"。外扩量也决定边界线外的安全余量。
-export const GROUND_MARGIN = 1;
-// 空气墙：沿地面外沿立一圈不可见碰撞体，机器人/球撞上去会被挡住，
-// 不会出现"走出地面掉下去再被自动重置"。
-export const AIR_WALL_HEIGHT = 0.6;
-export const AIR_WALL_THICKNESS = 0.04;
-
-export function airWalls() {
-  const halfX = TERRAIN_AREA.x + GROUND_MARGIN;
-  const halfY = TERRAIN_AREA.y + GROUND_MARGIN;
-  const halfH = AIR_WALL_HEIGHT / 2;
-  const halfT = AIR_WALL_THICKNESS / 2;
-  return [
-    { x: halfX, y: 0, z: halfH, sx: halfT, sy: halfY + halfT, sz: halfH },
-    { x: -halfX, y: 0, z: halfH, sx: halfT, sy: halfY + halfT, sz: halfH },
-    { x: 0, y: halfY, z: halfH, sx: halfX + halfT, sy: halfT, sz: halfH },
-    { x: 0, y: -halfY, z: halfH, sx: halfX + halfT, sy: halfT, sz: halfH },
-  ];
-}
-
 export function terrainBoxes() {
-  // Three.js 地面仅用于显示；显式加入 MuJoCo 碰撞盒，避免机器人在空地或障碍间隙中坠落。
-  const halfX = TERRAIN_AREA.x + GROUND_MARGIN;
-  const halfY = TERRAIN_AREA.y + GROUND_MARGIN;
-  return [box(0, 0, -0.08, halfX, halfY, .08, 0, tr("场地地面")), ...profileBoxes(), ...terrainState.elements.flatMap(elementBoxes)];
+  // 第一个碰撞槽始终是 MuJoCo 无限平面，后续槽位只描述障碍。
+  // 不再用有限地面盒或空气墙围出活动边界；渲染地面按世界坐标连续延展。
+  return [{ type: "plane", x: 0, y: 0, z: 0, label: tr("无限地面") }, ...profileBoxes(), ...terrainState.elements.flatMap(elementBoxes)];
 }
 
 export function newTerrainElement(kind, x, y) {

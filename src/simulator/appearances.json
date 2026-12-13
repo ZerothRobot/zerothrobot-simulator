@@ -9,7 +9,7 @@
     {
       "id": "chijin",
       "title": "赤金",
-      "finish": "metallic",
+      "finish": "matte",
       "glow": 0.9,
       "groups": {
         "body": {
@@ -140,7 +140,7 @@
     {
       "id": "lanbai",
       "title": "蓝白",
-      "finish": "gloss",
+      "finish": "matte",
       "glow": 0.8,
       "groups": {
         "body": {
@@ -245,7 +245,7 @@
     {
       "id": "porcelain",
       "title": "瓷白",
-      "finish": "gloss",
+      "finish": "matte",
       "glow": 0.9,
       "groups": {
         "body": {
@@ -292,7 +292,7 @@
     {
       "id": "obsidian",
       "title": "曜黑",
-      "finish": "satin",
+      "finish": "matte",
       "glow": 1.1,
       "groups": {
         "body": {
@@ -339,7 +339,7 @@
     {
       "id": "ocean",
       "title": "海蓝",
-      "finish": "metallic",
+      "finish": "matte",
       "glow": 0.9,
       "groups": {
         "body": {

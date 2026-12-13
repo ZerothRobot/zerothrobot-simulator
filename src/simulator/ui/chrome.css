@@ -3,17 +3,29 @@
    ========================================================================== */
 
 .top-bar {
-  align-items: start;
+  align-items: center;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--hair);
   display: grid;
   gap: 20px;
   grid-template-columns: auto minmax(0, 1fr) auto;
   left: 0;
-  padding: 18px 24px;
+  padding: 20px 24px 16px;
   pointer-events: none;
   position: absolute;
   right: 0;
   top: 0;
   z-index: 5;
+}
+/* 官网顶部的浅青识别条；只承担品牌识别，不增加额外入口。 */
+.top-bar::before {
+  background: var(--accent-fill);
+  content: "";
+  height: 4px;
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: 0;
 }
 .top-bar > * { pointer-events: auto; }
 
@@ -24,58 +36,6 @@
 .brand-text small { color: var(--text-faint); font: 500 12px/12px var(--mono); letter-spacing: 3px; }
 .brand-text strong { font: 700 20px/20px var(--display-10); letter-spacing: .04em; text-transform: uppercase; }
 
-/* 策略任务卡：顶栏居中的"仪器铭牌"。
-   左栏=身份（任务类型 / 大标题 / 模型名），右栏=口径读数（指令范围 / 观测动作 / 控制频率），
-   中间一条竖向发丝线。两栏各自成组、宽度都吃满，卡片不再"左挤右空"。 */
-.task-card {
-  align-items: center;
-  border-radius: var(--radius);
-  column-gap: 22px;
-  display: grid;
-  grid-template-columns: minmax(0, auto) auto;
-  justify-content: space-between;
-  justify-self: center;
-  padding: 14px 20px;
-  position: relative;
-  width: min(600px, 100%);
-}
-.task-id { min-width: 0; }
-.task-kicker { align-items: baseline; display: flex; gap: 10px; }
-.task-kicker output { color: var(--accent); }
-.task-name {
-  font: 900 24px/26px var(--display);
-  margin: 8px 0 4px;
-}
-.task-model {
-  color: var(--text-faint);
-  font: 400 12px/18px var(--mono);
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* 口径读数：标签在上、值在下，三组之间留白，不画横线（横线会把右栏切碎）。
-   给一个最小宽度：口径短的时候右栏不至于缩成一条，读数组始终占住右侧。 */
-.task-stats {
-  align-content: center;
-  border-left: 1px solid var(--hair);
-  display: grid;
-  margin: 0;
-  min-width: 220px;
-  padding-left: 22px;
-}
-.task-stats dt {
-  color: var(--text-faint);
-  font: 500 12px/14px var(--mono);
-  letter-spacing: 1px;
-  text-transform: uppercase;
-}
-.task-stats dd {
-  color: var(--text);
-  font: 400 12px/18px var(--mono);
-  margin: 2px 0 0;
-}
-.task-stats dd + dt { margin-top: 10px; }
 
 .top-selectors { align-items: center; display: flex; gap: 8px; min-width: 0; }
 .top-main-actions { align-items: center; display: flex; gap: 8px; }

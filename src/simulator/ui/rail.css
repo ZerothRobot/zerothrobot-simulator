@@ -36,7 +36,7 @@
 }
 .rail-switch .rail-item b { color: inherit; font: 700 20px/22px var(--display-10); grid-column: 2; }
 .rail-switch .rail-item i { color: var(--text-faint); font: 400 12px/14px var(--mono); font-style: normal; grid-column: 2; white-space: nowrap; }
-.rail-switch .rail-item:hover { background: #ffffff0a; color: var(--text); }
+.rail-switch .rail-item:hover { background: var(--raised); color: var(--text); }
 .rail-switch .rail-item.sel {
   background: var(--accent-soft);
   border-left-color: var(--accent);
@@ -48,7 +48,7 @@
 .rail-switch .rail-item.sel i { color: var(--text-dim); }
 
 /* ---------- 左下 hero：超大机型名 + 策略胶囊 ---------- */
-.hero { bottom: 54px; left: 24px; max-width: min(480px, 42vw); pointer-events: none; position: absolute; z-index: 4; }
+.hero { bottom: 54px; left: 24px; max-width: min(420px, 38vw); pointer-events: none; position: absolute; z-index: 4; }
 /* 垫底：hero 直接压在 3D 画面上，草地是亮绿色：没有这层底，浅色主题里的青色眉标与等宽小字就读不清。
    只垫底色，不叠点阵（点阵压在草地上又碎又脏），底色用二维遮罩：左下角实、向上与向右淡出，没有硬边。 */
 .hero::before {
@@ -65,14 +65,14 @@
   top: -140px;
   z-index: -1;
 }
-.hero-kicker { margin-bottom: 12px; }
+.hero-kicker { display: none; }
 .hero-name {
-  font: 900 clamp(3.4rem, 6.2vw, 6.4rem)/.9 var(--display);
+  font: 900 32px/34px var(--display);
   letter-spacing: -.02em;
   text-transform: uppercase;
 }
-.hero-meta { color: var(--text-dim); font: 400 12px/20px var(--mono); margin-top: 14px; }
-.hero-policies { margin-top: 20px; pointer-events: auto; }
+.hero-meta { color: var(--text-dim); font: 400 12px/18px var(--mono); margin-top: 4px; }
+.hero-policies { margin-top: 14px; pointer-events: auto; }
 .hero-policies .rail-kicker { margin-bottom: 10px; }
 /* 跟踪动作胶囊：与策略胶囊同一套样式，跟在它下面。 */
 .hero-motions { margin-top: 14px; pointer-events: auto; }
@@ -86,7 +86,7 @@
   border-radius: var(--radius-pill);
   color: var(--text-dim);
   cursor: pointer;
-  font: 500 12px/14px var(--px-12);
+  font: 500 12px/14px var(--sans);
   height: 36px;
   padding: 0 18px;
   transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease),

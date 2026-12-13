@@ -21,7 +21,7 @@ const PIXEL_FACES = [
 
 const coveredBy = (manifestPath) => {
   assert.ok(existsSync(manifestPath), `缺字符清单 ${manifestPath}。`);
-  const block = /```\n([\s\S]*?)\n```/.exec(readFileSync(manifestPath, "utf8"));
+  const block = /```\r?\n([\s\S]*?)\r?\n```/.exec(readFileSync(manifestPath, "utf8"));
   assert.ok(block, `${manifestPath} 里没有字符清单（三个反引号的围栏）。`);
   // 只去掉换行：字符清单里有全角空格（U+3000），不能按 \s 一并剥掉。
   return new Set([...block[1].replace(/\r?\n/g, "")].map((ch) => ch.codePointAt(0)));

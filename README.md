@@ -30,7 +30,7 @@ npm run dev          # http://127.0.0.1:5173/ （默认端口，可用 --port �
 
 ## 能做什么
 
-- **三台机器人**：M1-EDU（18 自由度，默认）、Bridge / Mini3（21 自由度）、Roborigo（21 自由度）
+- **三台机器人**：M1-EDU（18 自由度，默认）、M3 / Bridge / Mini3（21 自由度）、Roborigo（21 自由度）
 - **多种策略**：速度跟踪（速度指令）、全身动作跟踪（SuperMimic 参考动作回放与跟踪）
 - **六个场景预设**：足球场、平地训练场、坡道、阶梯阵、随机方块、综合障碍（对齐训练课程 L8 的组合赛道）
 - **足球场可玩**：拖动足球、踢进球门自动计分并整场复位
@@ -80,7 +80,7 @@ npm run dev          # http://127.0.0.1:5173/ （默认端口，可用 --port �
 
 ### 外观系统
 
-六套配色由规则表驱动（`appearance-rules.js`）：按零件分组上色、图案贴片、缩略图管线（`appearance-paint.js`），缩略图随机器人切换，构建 Space 时只带被引用的预览图。
+六套配色仅对 Roborigo 开放，由规则表驱动（`appearance-rules.js`）：按零件分组上色、图案贴片、缩略图管线（`appearance-paint.js`），构建 Space 时只带被引用的预览图。M1-EDU 与 M3 不显示皮肤入口，分别使用 `product-appearance.js` 中固定的石墨黑与亮银灰商品材质；M3 的黑色面罩、视觉灯和鞋底灯带使用零件级规则着色，不修改物理网格。
 
 ---
 
@@ -103,12 +103,13 @@ src/
     bridge-motion.js       Bridge 四动作：动作解析、四元数归一化、参考窗口
     bridge.js / m1-edu.js  各自机器人的默认姿态与增益
     scene.js               Three.js 场景、光照、阴影、画质档位
-    appearance-*.js        配色规则与缩略图绘制
+    appearance-*.js        Roborigo 配色规则与缩略图绘制
+    product-appearance.js  M1-EDU / M3 固定商品配色与 PBR 档位
     user-controls.js       键盘 / 摇杆 / 手柄 / 拖拽
     gamepad.js             手柄选择、摇杆轴位推断、设备名与平台签名
     walk-target.js         双击导航落点
     camera-follow.js       相机跟随
-    fpv-camera.js          第一人称视角
+    physics-lens.js        接触力、质心与半透明物理透镜（支持明暗主题）
     telemetry.js           遥测曲线与读数
     onboarding.js          首次引导（6 步）
     quality.js             画质分档

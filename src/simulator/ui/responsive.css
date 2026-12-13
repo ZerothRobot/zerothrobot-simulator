@@ -10,7 +10,7 @@
 @media (max-width: 979px) {
   /* 桌面那套（机型轨 / hero / 任务卡 / 右侧面板 / 主控条）全部收起；
      主按钮与状态簇也搬走了（chrome.js），这里只是把它们腾空。 */
-  .robot-rail, .hero, .task-card, .transport, .dock,
+  .robot-rail, .hero, .transport, .dock,
   .top-main-actions, .top-status .clock, .top-status .quality-control,
   .brand-text, .reset-label { display: none; }
 
@@ -23,7 +23,7 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     left: 0;
     /* 刘海横屏与独立模式的状态栏：顶栏自己让出安全区。 */
-    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
+    padding: max(12px, calc(env(safe-area-inset-top) + 4px)) max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
     position: absolute;
     right: 0;
     top: 0;
@@ -53,8 +53,7 @@
   #topSelectors #policy { flex: 1.25 1 0; }
   /* 场景下拉在窄屏并入顶栏配置行：外框去掉，只留下拉本身，和机型 / 策略同一套外观。
      display: contents 让 select 直接当顶栏的 flex 子项（等宽三列），字号压 0 藏掉「场景」二字。 */
-  .top-selectors .scene-quick { display: contents; font-size: 0; }
-  .top-selectors .scene-quick select { font-size: 12px; }
+
   /* 引擎状态只留呼吸灯：字压到 0，::before 的圆点不受影响。 */
   .top-status { align-items: center; display: flex; grid-area: status; }
   .top-status .pill { font-size: 0; gap: 0; }
@@ -83,6 +82,7 @@
     min-width: 76px;
     padding: 0 14px;
   }
+  .hud-tl .hud-row > #reset { height: 40px; min-height: 40px; min-width: 44px; }
   .hud-bl, .hud-br { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 10px); }
   .hud-bl { left: max(10px, env(safe-area-inset-left)); }
   .hud-br { right: max(10px, env(safe-area-inset-right)); }
@@ -207,7 +207,7 @@
   .more-menu > button::after, .more-menu > a::after {
     color: var(--text-dim);
     content: attr(data-label);
-    font: 500 12px/14px var(--px-12);
+    font: 500 12px/14px var(--sans);
     letter-spacing: 0px;
   }
   .more-menu .manual-ic { display: block; height: 18px; width: 18px; }
@@ -232,7 +232,7 @@
     border: 1px solid var(--hair-strong);
     border-radius: var(--radius-sm);
     color: var(--text);
-    font: 600 12px/14px var(--px-12);
+    font: 600 12px/14px var(--sans);
     letter-spacing: 0;
     min-height: 40px;
     padding: 0 1.5rem 0 .5rem;
@@ -344,7 +344,7 @@
   .top-bar { gap: 5px; }
   .top-selectors { gap: 4px; }
   .top-selectors select { font-size: 12px; padding: 0 18px 0 6px; }
-  .top-selectors .scene-quick select { font-size: 12px; }
+
   .setup-tabs button { font-size: 12px; }
   .hud-tl .hud-row > #start { min-width: 64px; padding: 0 10px; }
 }
@@ -427,7 +427,8 @@
     margin: 0;
     padding: 0;
   }
-  .guide-actions button, .guide-footer button { min-height: 36px; padding: .35rem .8rem; white-space: nowrap; }
+  .guide-actions button, .guide-footer button { min-height: 40px; padding: .35rem .8rem; white-space: nowrap; }
+  /* 仿真速度、语言、全屏与声音都只有文字 / 可访问名称，不依赖猜测图标含义。 */
   .guide-footer > div { flex-direction: row; gap: 6px; }
   /* 关闭按钮已经能跳过引导，横条里不再重复放"跳过"；进度点也省掉，任务号已经写着 01 / 05。 */
   .guide-skip { display: none; }
@@ -451,17 +452,30 @@
   .top-selectors select { padding: 0 1.25rem 0 .4rem; }
 }
 
+/* 568px 横屏的右侧抽屉不足 240px：三列速度卡会挤压单位与数值。
+   改为三行“标签 / 读数”，保留完整单位，不缩小字体或隐藏信息。 */
+@media (max-width: 640px) and (max-height: 480px) {
+  .setup-drawer .body-vel { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .setup-drawer .body-vel div { align-items: center; display: flex; justify-content: space-between; padding: 6px 8px; }
+  .setup-drawer .body-vel span, .setup-drawer .body-vel output { white-space: nowrap; }
+}
+
 /* ---------- 桌面端：三段式悬浮布局 ---------- */
 @media (min-width: 980px) {
   .setup-tabs, .setup-drawer, .more-button, .more-menu,
   .top-selectors, .top-main-actions, .sheet-head { display: none; }
 }
 
+/* 小桌面：右侧长面板不能和居中主控条抢同一条底边；内容仍在面板内滚动。 */
+@media (min-width: 980px) and (max-width: 1350px) {
+  .dock { max-height: calc(100vh - 128px); max-height: calc(100dvh - 128px); }
+}
+
 @media (min-width: 980px) and (max-width: 1279px) {
-  .task-card { width: min(380px, 100%); }
+
   .task-stats, .task-model { display: none; }
   .dock { width: 304px; }
-  .hero-name { font-size: clamp(2.6rem, 4.6vw, 3.6rem); }
+
   .top-manual { font-size: 0; gap: 0; padding: 0; width: 32px; }
   .top-manual::before { content: "?"; font-size: 12px; }
   /* 主控条居中，OSD 收窄留出间隙 */
@@ -486,7 +500,7 @@
   body[data-touch="true"] .osd { display: none; }
   body[data-touch="true"] .hero { bottom: calc(var(--joy-h, 0px) + 44px); max-width: min(320px, 30vw); }
   body[data-touch="true"] .hero-kicker { display: none; }
-  body[data-touch="true"] .hero-name { font-size: clamp(1.8rem, 3vw, 2.6rem); }
+  body[data-touch="true"] .hero-name { font-size: 28px; }
 }
 
 /* 桌面宽度的触屏机（翻转本 / 二合一 / 带触屏的显示器）：鼠标用户 34px 的图标够用，
@@ -499,6 +513,10 @@
   body[data-touch="true"] .rail-item { min-height: 44px; }
   body[data-touch="true"] .panel-tabs button { min-height: 40px; }
   body[data-touch="true"] .panel-toggle { min-height: 40px; min-width: 40px; }
+  body[data-touch="true"] .dock .scene-quality select,
+  body[data-touch="true"] .dock .ch-go,
+  body[data-touch="true"] .dock .show-chip { min-height: 40px; }
+  body[data-touch="true"] .dock input[type="range"] { height: 40px; }
   body[data-touch="true"] .hud-pill { min-height: 40px; }
   body[data-touch="true"] .transport .hud-bl select,
   body[data-touch="true"] .transport .hud-br select { min-height: 40px; }

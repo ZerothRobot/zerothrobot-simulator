@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { robots } from "../src/simulator/config.js";
+import { applyProductMaterialFinish, productAppearanceFor } from "../src/simulator/product-appearance.js";
+import { PRODUCT_BRAND_DECALS } from "../src/simulator/product-brand.js";
 
 // appearances.json 由 roborigo-appearance/tools/sync_web.py 生成；这里守住边界，
 // 避免手改 JSON 之后构建能过、运行时却整机不变色。
@@ -114,4 +117,64 @@ test("仿真器外观栏只保留 6 套内置配色（调色台与自定义外�
   assert.doesNotMatch(html, /id="appearanceFile"/, "文件输入也应移除");
   const editor = new URL("../appearance-editor.html", import.meta.url);
   assert.ok(!existsSync(editor), "调色台页面文件应已删除");
+});
+
+test("可换皮肤能力只授予 Roborigo", () => {
+  assert.equal(robots.origo.skins, true);
+  assert.notEqual(robots.m1Edu.skins, true);
+  assert.notEqual(robots.bridge.skins, true);
+  assert.equal(productAppearanceFor("origo"), null);
+  assert.equal(productAppearanceFor("m1Edu").id, "m1-edu-product");
+  assert.equal(productAppearanceFor("bridge").id, "m3-product");
+});
+
+test("M1 商品外观保留中性石墨灰、反光面罩、公司标志与灰色手部", () => {
+  const product = productAppearanceFor("m1Edu");
+  assert.equal(product.groups.body.color, "#727474");
+  assert.equal(product.parts.base_link.color, "#707270");
+  assert.equal(product.parts.base_link.decals, undefined);
+  assert.equal(product.parts.base_link.textures.length, 1);
+  assert.equal(PRODUCT_BRAND_DECALS.m1Edu.link, "base_link");
+  assert.deepEqual(product.parts.head_pitch_link.finish, { roughness: .15, metalness: .36 });
+  assert.ok(product.parts.left_arm_elbow_roll_link.blocks.some((block) => block.axis === "y" && block.from === .7 && block.color === "#85898b"));
+  assert.ok(product.parts.right_arm_elbow_roll_link.blocks.some((block) => block.axis === "y" && block.to === .3 && block.color === "#85898b"));
+});
+
+test("M3 商品外观保留反光面罩、双像素眼睛、黑手与鞋底灯带", () => {
+  const product = productAppearanceFor("bridge");
+  const head = product.parts.head_link;
+  assert.ok(head.regions.some((region) => region.color === "#0b1015" && region.center[2] === -.13 && region.size[2] === .54));
+  assert.deepEqual(head.finish, { roughness: .16, metalness: .32 });
+  assert.deepEqual(head.decals.map((eye) => eye.u), [-.18, .18]);
+  assert.ok(head.decals.every((eye) => eye.aspect === .68 && eye.size === .089 && eye.shape === "rounded"));
+  for (const link of ["left_elbow_pitch_link", "right_elbow_pitch_link"]) {
+    assert.ok(product.parts[link].blocks.some((block) => block.color === "#11171c" && block.axis === "x" && block.from === .68));
+    assert.equal(product.parts[link].finish.roughness, .24);
+  }
+  for (const link of ["left_ankle_roll_link", "right_ankle_roll_link"]) {
+    assert.ok(product.parts[link].blocks.some((block) => block.color === "#c9f8ff"));
+  }
+});
+
+test("M1 与 M3 胸口共用网站青色公司标志资产", () => {
+  assert.ok(existsSync(new URL("../public/brand/zeroth-logo.png", import.meta.url)));
+  assert.ok(existsSync(new URL("../public/brand/zeroth-mark-cyan.png", import.meta.url)));
+  assert.deepEqual(Object.keys(PRODUCT_BRAND_DECALS).sort(), ["bridge", "m1Edu"]);
+  assert.equal(PRODUCT_BRAND_DECALS.bridge.link, "waist_yaw_link");
+  assert.ok(PRODUCT_BRAND_DECALS.bridge.center[1] > .15);
+  assert.equal(PRODUCT_BRAND_DECALS.bridge.src, PRODUCT_BRAND_DECALS.m1Edu.src);
+  assert.equal(productAppearanceFor("bridge").parts.waist_yaw_link.textures.length, 1);
+});
+
+test("商品材质档位独立于 Roborigo 皮肤工艺", () => {
+  const material = {};
+  const node = { isMesh: true, name: "head_link", material, userData: { pbr: "metal" } };
+  applyProductMaterialFinish({ traverse: (visit) => visit(node) }, "bridge");
+  assert.equal(material.roughness, .4);
+  assert.equal(material.metalness, .1);
+  assert.equal(material.envMapIntensity, .56);
+  applyProductMaterialFinish({ traverse: (visit) => visit(node) }, "m1Edu");
+  assert.equal(material.roughness, .34);
+  assert.equal(material.metalness, .18);
+  assert.equal(material.envMapIntensity, .62);
 });

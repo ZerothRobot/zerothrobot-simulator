@@ -1,26 +1,11 @@
-// 左侧机型轨 + 顶部任务卡的展示组件。
+// 左侧机型轨 + 左下策略选择的展示组件。
 // 纯展示：状态由调用方通过 state() 现取，点击通过回调上抛，组件自己不碰仿真与路由。
-// 数字全部取自既有配置（commandRanges / inputSize / policyDt），不新造口径。
 
 import { tr } from "../i18n.js";
-
-const TRACKING_TEXT = tr("跟随参考动作");
 
 export function createRail({ $, robots, policies, policiesForRobot, state, heightOf, onSelectRobot, onSelectPolicy }) {
   // 身高优先用模型实测值；没加载过的机器人用配置里的实测身高，最后才退回生成高度。
   const heightText = (key, robot) => `${(heightOf?.(key) ?? robot.standingHeight ?? robot.height).toFixed(2)} m`;
-
-  // 指令范围一行：只列非零轴。
-  const commandText = (policy) => {
-    const ranges = policy?.commandRanges;
-    if (!ranges) return TRACKING_TEXT;
-    const limit = (range) => (range ? Math.max(Math.abs(range[0]), Math.abs(range[1])) : 0);
-    const parts = [];
-    if (limit(ranges.vx) > 0) parts.push(`vx ±${limit(ranges.vx).toFixed(2)} m/s`);
-    if (limit(ranges.vy) > 0) parts.push(`vy ±${limit(ranges.vy).toFixed(2)} m/s`);
-    if (limit(ranges.yaw) > 0) parts.push(`ω ±${limit(ranges.yaw).toFixed(2)} rad/s`);
-    return parts.length ? parts.join(" · ") : TRACKING_TEXT;
-  };
 
   // 机型轨：一行一项，机型名 + 规格（自由度 / 身高）。
   const buildRobotList = () => {
@@ -47,7 +32,7 @@ export function createRail({ $, robots, policies, policiesForRobot, state, heigh
 
   let policyListRobot = null;
   const sync = () => {
-    const { robotKey, policyKey, policy, policyDt } = state();
+    const { robotKey, policyKey, policy } = state();
     const robot = robots[robotKey];
     const robotList = $("robotList");
     if (!robot || !robotList) return;
@@ -64,21 +49,6 @@ export function createRail({ $, robots, policies, policiesForRobot, state, heigh
       if (entry && spec) spec.textContent = tr("{0} 自由度 · {1}", entry.jointNames.length, heightText(key, entry));
     }
     if (!policy) return;
-    $("railPolicyTask").textContent = policy.taskLabel ?? "";
-    $("railPolicyName").textContent = policy.label ?? policy.name;
-    $("railPolicyModel").textContent = policy.name ?? "";
-    const rows = [
-      [tr("指令范围"), commandText(policy)],
-      [tr("观测 / 动作"), tr("{0} / {1} 维", policy.inputSize ? tr("{0} 维", policy.inputSize) : "—", policy.outputDim ?? robot.jointNames.length)],
-      [tr("控制频率"), policyDt ? `${Math.round(1 / policyDt)} Hz` : "—"],
-    ];
-    $("policyStats").replaceChildren(...rows.flatMap(([term, value]) => {
-      const dt = document.createElement("dt");
-      dt.textContent = term;
-      const dd = document.createElement("dd");
-      dd.textContent = value;
-      return [dt, dd];
-    }));
     // 策略列表只在换机器人时重建：每次切换都重建会把列表的滚动位置打回顶部。
     const list = $("policyList");
     if (policyListRobot !== robotKey) {
@@ -106,5 +76,5 @@ export function createRail({ $, robots, policies, policiesForRobot, state, heigh
     }
   };
 
-  return { commandText, buildRobotList, sync };
+  return { buildRobotList, sync };
 }

@@ -34,12 +34,11 @@ html[lang="zh-CN"] .goal-banner strong { font-size: clamp(3rem, round(10vmin, 12
   html[lang="zh-CN"] .onboarding h2 { font-size: 24px; }
 }
 
-/* 坞页签：英文标签比中文宽一倍多，桌面上去掉图标、字号与字距收一档，五个页签才排得下且彼此不贴住；
-   收起态是图标列，图标必须留着。 */
+/* 桌面坞是固定纵向图标栏：英文保留图标帮助辨识，仅收紧文字，避免长单词撑出 48px 按钮。 */
 @media (min-width: 980px) {
-  html[lang="en"] .dock:not(.collapsed) .panel-tabs { gap: 6px; }
-  html[lang="en"] .dock:not(.collapsed) .panel-tabs button { font-size: 12px; letter-spacing: 0; }
-  html[lang="en"] .dock:not(.collapsed) .panel-tabs button svg { display: none; }
+  html[lang="en"] .dock:not(.collapsed) .panel-tabs { gap: 4px; }
+  html[lang="en"] .dock:not(.collapsed) .panel-tabs button { font-size: 8px; letter-spacing: 0; }
+  html[lang="en"] .dock:not(.collapsed) .panel-tabs button svg { display: block; }
 }
 
 /* 左下 OSD：字距与内边距收紧一档，末尾的渲染档位才不会被主控条盖住。 */

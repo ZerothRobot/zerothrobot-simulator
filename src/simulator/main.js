@@ -39,7 +39,7 @@ import { bridgeMotionFrame, normalizeMotionOrientation, parseBridgeMotion, rotat
 import { playSceneGeneration } from "./scene-transition.js";
 import { createOnboarding } from "./onboarding.js";
 import { createDemo } from "./demo.js";
-import { createChallenges } from "./challenges.js";
+
 import { createSound } from "./sound.js";
 import { createCelebrate } from "./ui/celebrate.js";
 import { createFeedback } from "./ui/feedback.js";
@@ -55,18 +55,10 @@ import { terrainXml } from "./physics-xml.js";
 import { inlinePhysicsMeshes } from "./physics-inline.js";
 import { createUserControls } from "./user-controls.js";
 import { APPEARANCE_SKINS, applyAppearance, buildRobot, DEFAULT_APPEARANCE, disposeRobot, FINISH_LABELS, robotPackage } from "./robot-assets.js";
+import { applyProductMaterialFinish, productAppearanceFor } from "./product-appearance.js";
 import { followRobot } from "./camera-follow.js";
-import {
-  bodyOrientation,
-  createFirstPersonCamera,
-  FPV_FOV,
-  EYE_CLEARANCE,
-  EYE_DROP,
-  lookBy,
-  lookTarget,
-  resetFirstPersonCamera,
-  updateFirstPersonCamera,
-} from "./fpv-camera.js";
+// 镜头只保留直观的拖动旋转、缩放和平移，以及默认的机器人跟随。
+// 不提供环绕 / 跟随 / 第一人称等模式切换；原第一人称模块已退出主运行链路。
 import { motionFrame, parseMotionCatalog } from "./supermimic.js";
 import {
   elementBoxes,
@@ -174,59 +166,12 @@ let ballAddress = null;
 let ballDrag = null;
 let goalCount = 0;
 
-// 可玩性层：音效 / 进球反馈 / 挑战 / 仿真速度。
+// 可玩性层：音效 / 进球反馈 / 仿真速度。挑战不进入展示版运行链路。
 const sound = createSound();
 const celebrate = createCelebrate({ $ });
 const SIM_SPEEDS = [1, 0.5, 0.25];
 let simSpeed = 1;
 let lastBallSpeed = 0;
-const challenges = createChallenges({
-  $,
-  sound,
-  celebrate,
-  shows: policies.bridgeMotion?.motions ?? [],
-  hooks: {
-    // 开跑前：关引导、停演示、收抽屉、切到球场、复位、保证仿真在跑。
-    async prepare(spec) {
-      onboarding.dismiss();
-      if (demo?.running) demo.stop("challenge");
-      // 手机上抽屉会盖住半个舞台（追踪条、结算卡都要落在舞台上）：开挑战先收起来。
-      if (activeLib !== null) { activeLib = null; renderDrawer(); syncSetupTabs(); }
-      // 这一关要的机型与策略：
-      //   推倒再起身只有 Roborigo 做得到（它的策略带起身，拖拽也允许推倒）；
-      //   进球类要靠速度指令推进——动作跟踪策略的指令限幅是 0，键鼠 / 摇杆 / 双击都推不动它，不切回来这一关根本没法打。
-      const needOrigo = spec?.kind === "stand-ups";
-      const robotKey = needOrigo ? "origo" : activeRobotKey;
-      const needVelocity = !needOrigo && activePolicy?.taskType !== "velocity";
-      const policyKey = needOrigo || needVelocity ? robots[robotKey].defaultPolicy : activePolicyKey;
-      let switchedToVelocity = false;
-      if (robotKey !== activeRobotKey || policyKey !== activePolicyKey) {
-        if (selectionBusy) return false; // 另一次切换还在进行：等它结束再开这一关
-        const before = activePolicyKey;
-        // keepChallenge：这次切换是为了开这一关，不能把刚起的挑战作废。原地重建，不重载页面。
-        try {
-          await loadSelection(robotKey, policyKey, { keepChallenge: true });
-        } catch {
-          return false;
-        }
-        switchedToVelocity = needVelocity && activePolicyKey !== before;
-      }
-      if (terrainState.kind !== "football") {
-        terrainState.kind = "football";
-        syncScenePresets();
-        await applyTerrain();
-      }
-      reset({ notify: false });
-      if (!simulation.running) startSimulation();
-      if (switchedToVelocity) setNotice(tr("这一关要靠速度指令推进，已切回「{0}」。", activePolicy?.label ?? tr("速度跟踪")));
-      return Boolean(model && data);
-    },
-    playShow: (motionId) => playShow(motionId),
-  },
-});
-// 「表演」标题里的机型名跟着机型轨走，界面上不要出现第二个名字。
-const showRobotNote = $("showRobotNote");
-if (showRobotNote) showRobotNote.textContent = tr("{0} · 换机型会重新构建场景", robots.bridge.label);
 // 参考姿态是否归一化到首帧（默认开；dev 钩子可关掉做 A/B）
 // 默认不归一化：契约 motion.quaternion_normalization = false，交付包 golden 里的参考就是原始朝向。
 // 归一化（q0^-1 · q）会把整段参考旋转一个首帧偏航角 —— 霹雳舞首帧偏航 160°、团身后空翻 -113°，
@@ -256,10 +201,7 @@ const cameraFollow = { x: NaN, y: NaN, z: NaN, ts: NaN, now: 0, tau: 0.2 };
 function invalidateCameraFollow() {
   cameraFollow.x = cameraFollow.y = cameraFollow.z = cameraFollow.ts = NaN;
 }
-const firstPerson = createFirstPersonCamera();
-// 眼睛相对机身的高度/前向偏移，按当前机器人包围盒算一次（换机器人时重算）。
-let firstPersonRig = { eyeHeight: 0.3, eyeForward: 0.32 };
-let firstPersonUserFov = null;
+// 保留默认的轨道交互与机器人跟随，不再暴露镜头模式切换。
 // 旧版本存的是调色板 key（titanium…），与当前皮肤 id 不同：不匹配就回落默认，避免"选中态空白"。
 // 默认皮肤换成赤金后，仍停在"旧默认"的老访客会被迁移到新默认——否则他们永远看不到新默认。
 const PREVIOUS_DEFAULT_APPEARANCE = "warm-sand-3tone";
@@ -272,6 +214,14 @@ try { localStorage.removeItem("zeroth-sim-appearance-custom"); } catch { /* 隐�
 if (!APPEARANCE_SKINS.some((skin) => skin.id === appearancePreference)) appearancePreference = DEFAULT_APPEARANCE;
 function currentAppearance() {
   return appearancePreference;
+}
+// 唯一材质入口：Roborigo 使用用户选择的皮肤；M1-EDU / M3 始终使用固定商品外观。
+// 画质切换、机器人切换与皮肤切换都走这里，避免某个路径误把 Roborigo 皮肤套到其他机型。
+function applyActiveAppearance() {
+  const customizable = robots[activeRobotKey]?.skins === true;
+  const appearance = customizable ? currentAppearance() : productAppearanceFor(activeRobotKey);
+  applyAppearance(robot, appearance, { environment: view.environment() });
+  if (!customizable) applyProductMaterialFinish(robot, activeRobotKey);
 }
 let actualPolicyDt = POLICY_DT;
 let odometer = 0, odometerX = null, odometerY = null;
@@ -369,7 +319,7 @@ function applyEffectiveQuality() {
   view.applyQuality(QUALITY_PROFILES[effectiveTier()]);
   // 机器人材质显式挂着环境贴图（工艺反射强度靠它生效），切档后要跟着换：
   // 有贴图 → 金属反射回来；轻量档 → 贴图摘掉、金属度压回漆面区间，机身不会发黑。
-  if (robot.children.length) applyAppearance(robot, currentAppearance(), { environment: view.environment() });
+  if (robot.children.length) applyActiveAppearance();
   updateQualityBadge();
 }
 
@@ -509,7 +459,7 @@ const shoveWrench = new Float64Array(6);
 const shoveCounter = new Float64Array(6);
 const fall = createFallTracker();
 let fallHudTimer = 0;
-let fallChipUnderChallenge = false; // 挑战追踪条在场时，倒地提示要让到它下面（见 play.css）
+
 let shoveCount = 0; // 推倒冲量触发次数（自测与标定用）
 // 实测身高（米）：模型加载后从渲染网格量出来，覆盖 config 里那个"根连杆生成高度"。
 const measuredHeights = {};
@@ -862,7 +812,7 @@ async function loadRobotOnly(robotKey, assetTask) {
   const visual = buildRobot(robotAsset);
   disposeRobot(robot);
   robot.add(visual.group);
-  applyAppearance(robot, currentAppearance(), { environment: view.environment() });
+  applyActiveAppearance();
   bodyNodes.clear();
   visual.nodes.forEach((node, name) => bodyNodes.set(name, node));
   measureRobotDragScale(robotKey);
@@ -1012,7 +962,7 @@ async function prepareBridgeMotionAssets(policy, asset, track) {
     const option = new Option(motionOptionLabel(motion.title, motion.seconds), motion.id);
     return option;
   }));
-  // 「表演」一键入口跳过来时带着 ?motion=：启动后直接放那一段，而不是默认的第一段。
+  // 分享链接带着 ?motion= 时，启动后直接播放指定动作，而不是默认的第一段。
   const wanted = new URLSearchParams(location.search).get("motion");
   const startId = policy.motions.some((motion) => motion.id === wanted) ? wanted : policy.motions[0].id;
   $("motionClip").value = startId;
@@ -1185,7 +1135,7 @@ const PITCH_LOOK = {
   dark: { turf: .5, desat: .12, cool: 1.1, line: [176, 188, 184], stripe: .16, mottle: .16, grain: .1, vignette: .16 },
   // 浅场别用原图的鲜绿直接放大：亮场打光会把绿色推到荧光色，观感很廉价。
   // 压暗一档、去一点饱和、条纹对比收一半，才像白天的草皮。
-  light: { turf: .9, desat: .28, cool: 1, line: [250, 252, 248], stripe: .05, mottle: .12, grain: .08, vignette: .05 },
+  light: { turf: .95, desat: .36, cool: 1, line: [238, 241, 235], stripe: .035, mottle: .08, grain: .05, vignette: .03 },
 };
 // 低频斑驳与细颗粒各一张小噪声图，用 overlay 叠到草皮上（GPU 合成，比逐像素算噪声快得多）。
 const pitchNoise = (() => {
@@ -1291,13 +1241,11 @@ function themedPitchTexture(dark) {
 function renderTerrain() {
   clearTerrainVisual();
   propNodes.clear();
-  view.grid.visible = terrainState.kind !== "football";
-  // 阴影框按场景给：足球场收紧到 ±3.2 m（纹素 3.1 mm，影子更细），其余场景 ±5 m 罩住整块 10 x 8 m 场地。
-  // 两种情况下框都钉在原点不跟机器人走：静态影子零游动，箱子/围挡的影子也不会随机器人进出框而闪。
-  view.setShadowExtent?.(
-    terrainState.kind === "football" ? 3.2 : 5,
-    terrainState.kind === "football" ? { x: 3.2, y: 2.6 } : { x: 5.5, y: 4.4 },
-  );
+  // 网格在所有场景持续显示；足球场贴图覆盖场内网格，场外与普通地表保持同一套世界坐标网格。
+  view.grid.visible = true;
+  // 阴影框始终跟随机器人：足球场景用较精细的 ±3.2 m，其余场景保留 ±5 m 活动覆盖。
+  view.setShadowExtent?.(terrainState.kind === "football" ? 3.2 : 5);
+  // 场外继续使用普通地表；只有足球场贴图范围内显示草地，不额外铺场外草带。
   // 草皮本身就是被照亮的面：再叠一层加色白光只会把草洗成奶白（用户看到的"亮斑"就是它），足球场收掉光池。
   view.setPoolScale?.(terrainState.kind === "football" ? 0 : 1);
   if (terrainState.kind === "football") {
@@ -1454,23 +1402,12 @@ function addNetTriangle(p1, p2, p3, opacity = .34) {
 }
 
 function renderFootball() {
-  const { length, width, goalW, goalH, goalDepth, postR, netInset, ballR, boardGap, boardGapEnd, boardT } = FOOTBALL;
+  const { length, width, goalW, goalH, goalDepth, postR, netInset, ballR } = FOOTBALL;
   const textures = soccerTextureSet();
   const ink = terrainInk();
   const pitchMap = themedPitchTexture(stageDark);
-  // 场外草带：比草皮暗一档的绿，把"一块贴图"变成有缓冲区的球场。
-  // 外沿直接取围挡（广告板）的外框：之前按 length+1.1 / width+1.1 铺，
-  // 两侧比围挡多出 0.27 m、两端又短 0.28 m，围栏和草地看起来没对齐。
-  const apronX = length / 2 + boardGapEnd + boardT;
-  const apronY = width / 2 + boardGap + boardT;
-  const apron = new THREE.Mesh(
-    new THREE.PlaneGeometry(apronX * 2, apronY * 2),
-    // 草皮和地面一样是哑光（specularIntensity = 0）：不吃平行光在掠射角下的高光。
-    new THREE.MeshPhysicalMaterial({ color: stageDark ? 0x16301f : 0x3f7a3a, roughness: .96, specularIntensity: 0 }),
-  );
-  apron.position.z = 0.0012;
-  apron.receiveShadow = true;
-  terrainVisual.add(apron);
+  // 场外区域由 scene.js 的连续地面统一渲染为草色，不再叠加一块有外边缘的草带。
+  // 正式球场的贴图、广告板和球门仍保持原尺寸与碰撞关系。
   // 草皮不能带按深度斜率缩放的 polygonOffset：它会把整块草皮往相机方向拉
   // （掠射角下能拉出几厘米），把只高出 2 mm 的脚下光环一起吞掉——
   // 机位稍有变化，光环就整圈或半圈地时隐时现，这就是"场地光影在抖"。
@@ -1633,10 +1570,8 @@ function createRlJaxSessionStub(policy, robot) {
   };
 }
 
-async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolicy, { quiet = false, keepChallenge = false } = {}) {
+async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolicy, { quiet = false } = {}) {
   if (selectionBusy) return;
-  // 换机型 / 换策略等于换关卡，进行中的挑战作废；keepChallenge 是"为了开这一关而切"，不能把刚起的挑战作废。
-  if (!keepChallenge) challenges.abort();
   const wasRunning = simulation.running;
   setSelectionBusy(true);
   if (!quiet) showSelectionProgress(tr("正在切换至 {0}", robots[robotKey].name));
@@ -1747,7 +1682,7 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
       activeRobotKey = robotKey;
       disposeRobot(robot);
       robot.add(visual.group);
-      applyAppearance(robot, currentAppearance(), { environment: view.environment() });
+      applyActiveAppearance();
       bodyNodes.clear();
       visual.nodes.forEach((node, name) => bodyNodes.set(name, node));
       measureRobotDragScale(robotKey);
@@ -1833,8 +1768,9 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
       history.replaceState(null, "", url.toString());
     }
     setSelectionBusy(false);
-    // 外观缩略图是按机器人出的：换机器人后必须重画卡片，否则还是上一台的图。
+    // 外观缩略图仅 Roborigo 使用；其他机型隐藏入口并收起残留的外观面板。
     buildAppearanceCards();
+    syncAppearanceAvailability();
     $("start").disabled = $("reset").disabled = !policySession;
     // 默认即运行：首屏策略就绪后直接开始；切换前在运行则恢复运行。
     if (policySession && (quiet || wasRunning)) startSimulation();
@@ -1916,11 +1852,8 @@ function checkGoal() {
   updateGoalDisplay();
   reset({ notify: false });
   setNotice(tr("进球！第 {0} 球，场地已复位。", goalCount), false);
-  // 挑战先结算：挑战成功时它自己放彩带和通关音，不再叠一层进球横幅。
-  if (!challenges.onGoal(x > 0 ? 1 : -1)) {
-    sound.goal();
-    celebrate.goal(goalCount);
-  }
+  sound.goal();
+  celebrate.goal(goalCount);
 }
 
 // notify=false 用于"开机加载 / 切地形 / 切策略 / 自动复位"这些内部调用：
@@ -2253,14 +2186,12 @@ function trackFall() {
   }
   sound.stand();
   paintFallHud("up", event.seconds);
-  // 这一下正好把「推倒再起身」打通了：结算卡自己会说话，不再叠一条提示。
-  if (!challenges.onStand?.()) setNotice(tr("它自己站起来了，用时 {0} 秒。", event.seconds.toFixed(1)), false);
+  setNotice(tr("它自己站起来了，用时 {0} 秒。", event.seconds.toFixed(1)), false);
 }
 
 function installRobotDrag() {
   const canvas = view.renderer.domElement;
-  // 第一人称下拖动是偏头，不能同时推机器人。
-  const dragAllowed = () => cameraPreset !== "fpv";
+  // 左键拖动机器人；空白处仍由 OrbitControls 负责旋转和平移。
   // 足球拖拽：按在球上时优先接管，避免和机器人拖拽/双击导航抢事件。
   const ballMesh = () => propNodes.get("soccer_ball") ?? null;
   const pickBall = (event) => {
@@ -2273,7 +2204,7 @@ function installRobotDrag() {
   const ballDragPlane = new THREE.Plane();
   const ballDragTarget = new THREE.Vector3();
   canvas.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !data || cameraPreset === "fpv") return;
+    if (event.button !== 0 || !data) return;
     const hit = pickBall(event);
     if (!hit) return;
     ballDrag = { pointerId: event.pointerId, point: hit.clone() };
@@ -2377,7 +2308,7 @@ function installRobotDrag() {
     return -1;
   };
   canvas.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !data || !dragAllowed()) return;
+    if (event.button !== 0 || !data) return;
     const hit = robotHit(event);
     if (!hit) return;
     dragPlane.setFromNormalAndCoplanarPoint(view.camera.getWorldDirection(new THREE.Vector3()), hit.point);
@@ -2436,8 +2367,8 @@ function installRobotDrag() {
     view.orbit.enabled = true;
     if (event && canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     canvas.style.cursor = "";
-    // 复位按钮的位置随断点变：桌面端在底部主控条，窄屏收进右上角「更多」——文案要说真实位置。
-    if (pulled) setNotice(dragState.shove ? tr("已停止施力。倒了它会自己站起来。") : tr("已停止施力。倒了按{0}「复位」。", libMedia.matches ? tr("底部") : tr("右上角「更多」里的")), false);
+    // 桌面端复位在底部主控条，窄屏与开始按钮并列。
+    if (pulled) setNotice(dragState.shove ? tr("已停止施力。倒了它会自己站起来。") : tr("已停止施力。倒了按{0}「复位」。", libMedia.matches ? tr("底部") : tr("左上方")), false);
     else setNotice(tr("这是推它一下，不是搬运。"), false);
     event?.preventDefault();
     event?.stopImmediatePropagation();
@@ -2461,7 +2392,7 @@ const simulationStep = async (isCurrent) => {
       mujoco.mj_step(model, data);
     }
     simulation.elapsed = data.time;
-    challenges.tick(actualPolicyDt); // 挑战计时走仿真时间：慢放与暂停都不算偷时间
+
     trackFall(); // 倒地 / 起身判定：推倒之后策略自己站起来，这里只负责认出来并给反馈
     osdStepCount += 1;
     // 拖拽中的球每拍钉在指针位置（pointermove 之间不会被重力拽下去）
@@ -2538,17 +2469,10 @@ function renderFrame(timestamp) {
     if (speed - lastBallSpeed > 0.9) sound.kick();
     lastBallSpeed = speed;
   }
-  // 挑战期间开了演示：演示会自己满场跑，关卡计数就不可信了，直接作废。
-  if (demo?.running && challenges.running) challenges.abort();
   // 倒地计时跟着渲染帧走：倒地时那行提示上的读数要一直跳，不能等物理拍。
   if (fall.phase !== "up" && data) {
     const clock = $("fallHudClock");
     if (clock) clock.textContent = `${Math.max(0, data.time - fall.fellAt).toFixed(1)} s`;
-  }
-  // 挑战追踪条在场时，倒地提示要让到它下面（竖屏手机上两者都在顶部这一带）。
-  if (challenges.running !== fallChipUnderChallenge) {
-    fallChipUnderChallenge = challenges.running;
-    $("fallHud")?.classList.toggle("under-challenge", fallChipUnderChallenge);
   }
   // 姿态同步后量一次真实身高（脚底到头顶），量完刷新机型轨上的数字。
   if (pendingHeightKey && ++pendingHeightFrames >= 3) measureStandingHeight(pendingHeightKey);
@@ -2557,30 +2481,11 @@ function renderFrame(timestamp) {
     if (odometerX !== null) odometer += Math.hypot(rootBody.position.x - odometerX, rootBody.position.y - odometerY);
     odometerX = rootBody.position.x; odometerY = rootBody.position.y;
   }
-  if (rootBody && cameraPreset === "fpv") {
-    const { yaw, pitch } = bodyOrientation([rootBody.quaternion.x, rootBody.quaternion.y, rootBody.quaternion.z, rootBody.quaternion.w]);
-    const frame = updateFirstPersonCamera(firstPerson, {
-      dt: lastFrameDelta,
-      base: [rootBody.position.x, rootBody.position.y, rootBody.position.z],
-      yaw,
-      pitch,
-      velocity: [data.qvel[0], data.qvel[1]],
-      eyeHeight: firstPersonRig.eyeHeight,
-      eyeForward: firstPersonRig.eyeForward,
-      now,
-    });
-    view.camera.position.set(frame.position[0], frame.position[1], frame.position[2]);
-    const target = lookTarget(frame, 2);
-    view.camera.lookAt(target[0], target[1], target[2]);
-    if (view.camera.fov !== FPV_FOV) {
-      view.camera.fov = FPV_FOV;
-      view.camera.updateProjectionMatrix();
-    }
-  } else if (rootBody && cameraFollowEnabled) {
+  if (rootBody && cameraFollowEnabled) {
     cameraFollow.now = now;
     followRobot(view.camera, view.orbit, rootBody.position, cameraFollowVerticalOffset, cameraFollow);
   } else {
-    invalidateCameraFollow(); // 跟随关着（平移 / 第一人称）：下次打开时直接对齐，别从旧位置滑过来
+    invalidateCameraFollow(); // 平移后恢复跟随时直接对齐，避免从旧位置滑过去
   }
   updateReferenceScene();
   // 暂停状态下也要能判进球（拖拽进网就该算分），所以放在渲染循环里而不是物理步里。
@@ -2621,9 +2526,7 @@ function renderFrame(timestamp) {
       $("lensContacts").textContent = String(contacts);
     }
   }
-  // 第一人称的机位由 lookAt 直接给定，OrbitControls 每帧 update 会把镜头
-  // 重新对准 orbit.target（机器人），结果就是"从机器人身上往回看"。
-  if (cameraPreset !== "fpv") view.orbit.update();
+  view.orbit.update();
   lens.update();
   view.renderer.render(view.scene, view.camera);
   renderFrameHandle = requestAnimationFrame(renderFrame);
@@ -2678,25 +2581,6 @@ async function applyMotionClip() {
   if (resume) startSimulation();
 }
 
-// 「表演」一键入口：Mini3 四动作。跨机型时原地重建场景（见文件顶部注释），再走动作下拉那条链路。
-async function playShow(motionId) {
-  const motion = policies.bridgeMotion?.motions?.find((entry) => entry.id === motionId);
-  if (!motion) return;
-  challenges.abort();
-  if (activeRobotKey !== "bridge" || activePolicyKey !== "bridgeMotion") {
-    if (selectionBusy) return;
-    try {
-      await loadSelection("bridge", "bridgeMotion");
-    } catch {
-      return;
-    }
-  }
-  // 同一台机器人：走动作下拉那条现成链路（带忙碌锁与进度提示），放完再保证仿真在跑。
-  $("motionClip").value = motion.id;
-  await applyMotionClip();
-  if (!simulation.running) startSimulation();
-  setNotice(tr("表演：{0}（{1} 秒）。想自己走，切回「速度跟踪」。", motion.title, motion.seconds));
-}
 
 async function requestSimulatorFullscreen() {
   if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
@@ -2739,11 +2623,11 @@ new ResizeObserver(() => {
 const libMedia = matchMedia("(min-width: 980px)");
 
 const chrome = createChrome({ $, desktop: () => libMedia.matches });
-const libs = { appearance: $("libAppearance"), scene: $("libScene"), control: $("libControl"), telemetry: $("libTelemetry"), challenge: $("libChallenge") };
+const libs = { appearance: $("libAppearance"), scene: $("libScene"), control: $("libControl"), telemetry: $("libTelemetry") };
 let activeLib = null;
 const PANEL_KEY = "zeroth-simulator-panel";
 let panelTab = "appearance";
-let panelOpen = true;
+let panelOpen = false;
 try {
   const saved = JSON.parse(localStorage.getItem(PANEL_KEY) || "null");
   if (saved && libs[saved.tab]) { panelTab = saved.tab; panelOpen = saved.open !== false; }
@@ -2760,8 +2644,9 @@ function syncSetupTabs() {
     tab.setAttribute("aria-expanded", String(on));
   }
 }
-const SHEET_TITLES = { appearance: tr("外观"), scene: tr("场景"), control: tr("控制"), telemetry: tr("遥测"), challenge: tr("挑战") };
+const SHEET_TITLES = { appearance: tr("外观"), scene: tr("场景"), control: tr("控制"), telemetry: tr("遥测") };
 function renderDrawer() {
+  if (activeLib === "appearance" && robots[activeRobotKey]?.skins !== true) activeLib = null;
   const drawer = $("setupDrawer");
   drawer.hidden = activeLib === null;
   // 舞台上的浮层（输入 / 视角药丸、摇杆）要跟着让位，样式里按这个类收起它们。
@@ -2800,11 +2685,28 @@ function syncPanel() {
   syncScenePresets();
 }
 function openPanelTab(key, { persist = true } = {}) {
-  if (!libs[key]) return;
+  if (!libs[key] || (key === "appearance" && robots[activeRobotKey]?.skins !== true)) return;
   panelTab = key;
   panelOpen = true;
   syncPanel();
   if (persist) persistPanel();
+}
+// 外观是 Roborigo 专属能力。切到 M1-EDU / M3 时同时收起已经打开的外观页，
+// 而不是只隐藏按钮、把空面板留在屏幕上；切回 Roborigo 后入口自然恢复。
+function syncAppearanceAvailability() {
+  const available = robots[activeRobotKey]?.skins === true;
+  for (const tab of document.querySelectorAll('#panelTabs [data-lib="appearance"], #setupTabs [data-lib="appearance"]')) tab.hidden = !available;
+  if (available) return;
+  if (activeLib === "appearance") {
+    activeLib = null;
+    renderDrawer();
+    syncSetupTabs();
+  }
+  if (panelTab === "appearance" && panelOpen) {
+    panelOpen = false;
+    syncPanel();
+    persistPanel();
+  }
 }
 function layoutLibs() {
   const desktop = libMedia.matches;
@@ -2848,15 +2750,15 @@ function syncStageInset() {
   if (!libMedia.matches) {
     const drawer = $("setupDrawer");
     const sheetOpen = activeLib !== null && !drawer.hidden;
-    const top = topBar.getBoundingClientRect().bottom + 44 + guideInset;
     const landscape = matchMedia("(max-height: 480px)").matches;
+    const top = topBar.getBoundingClientRect().bottom + (landscape ? 12 : 44) + guideInset;
     if (sheetOpen && landscape) {
       // 横屏抽屉贴右侧：按宽度让出舞台。
       px = drawer.offsetWidth;
     } else {
       const bottom = sheetOpen
         ? drawer.offsetHeight
-        : $("setupTabs").offsetHeight + (document.querySelector(".virtual-joystick")?.offsetHeight ?? 0) + 54;
+        : landscape ? 12 : $("setupTabs").offsetHeight + (document.querySelector(".virtual-joystick")?.offsetHeight ?? 0) + 54;
       py = Math.max(0, Math.round(bottom - top));
     }
   }
@@ -2868,7 +2770,12 @@ const layoutChrome = chrome.layout;
 rail.buildRobotList();
 window.addEventListener("resize", () => { syncStageInset(); });
 for (const tab of document.querySelectorAll("#setupTabs [data-lib]")) {
-  tab.onclick = () => { activeLib = activeLib === tab.dataset.lib ? null : tab.dataset.lib; renderDrawer(); syncSetupTabs(); };
+  tab.onclick = () => {
+    if (tab.dataset.lib === "appearance" && robots[activeRobotKey]?.skins !== true) return;
+    activeLib = activeLib === tab.dataset.lib ? null : tab.dataset.lib;
+    renderDrawer();
+    syncSetupTabs();
+  };
 }
 // 抽屉的 × 收起。点舞台不再收起抽屉：抽屉现在只占下半屏、机器人还看得见，
 // 边调参数边转镜头是正常用法（换配色时尤其需要）。
@@ -2905,6 +2812,7 @@ libMedia.addEventListener("change", layoutLibs);
 function buildAppearanceCards() {
   const wrap = $("appearanceCards");
   wrap.textContent = "";
+  if (robots[activeRobotKey]?.skins !== true) return;
   for (const skin of APPEARANCE_SKINS) {
     const card = document.createElement("button");
     card.className = "cardlet";
@@ -2933,23 +2841,13 @@ function syncAppearanceCards() {
 
 
 const presetButtons = [...document.querySelectorAll("[data-scene-preset]")];
-// 主控条上的「场景」下拉：与面板里的图卡是同一份状态，改它等于点对应图卡。
-const sceneQuick = $("sceneQuick");
 function syncScenePresets() {
   for (const button of presetButtons) button.classList.toggle("active", button.dataset.scenePreset === terrainState.kind);
-  if (sceneQuick) sceneQuick.value = terrainState.kind;
   syncScoreBoard();
-}
-if (sceneQuick) {
-  sceneQuick.onchange = () => {
-    const button = presetButtons.find((candidate) => candidate.dataset.scenePreset === sceneQuick.value);
-    if (button) button.click();
-  };
 }
 for (const button of presetButtons) {
   button.onclick = async () => {
     if (selectionBusy || !baseSceneXml) return;
-    challenges.abort(); // 换场景等于换关卡，进行中的挑战作废
     const previousKind = terrainState.kind;
     terrainState.kind = button.dataset.scenePreset;
     try {
@@ -2965,14 +2863,16 @@ for (const button of presetButtons) {
 
 // 机器人配色：切换即重着色当前机器人，并记忆偏好；语义 rgba 网格不受影响。
 function setAppearance(key) {
+  if (robots[activeRobotKey]?.skins !== true) return;
   appearancePreference = key;
   writePreference("zeroth-sim-appearance", key);
   // "custom" 只是一个标记，真正要交给渲染的是导入的那份 JSON；
   // 直接传字符串会查不到皮肤 id，静默回落成默认皮肤（提示却说"已应用"）。
-  applyAppearance(robot, currentAppearance(), { environment: view.environment() });
+  applyActiveAppearance();
   syncAppearanceCards();
 }
 buildAppearanceCards();
+syncAppearanceAvailability();
 
 // ---- 自主演示：只做"下目标 / 换球衣 / 读状态"，不碰策略内部 ----
 // 走的是和双击地面同一条链路（把世界坐标投到屏幕，再交给 setWalkTarget），
@@ -2996,12 +2896,12 @@ demo = createDemo({
     });
   },
   nextSkin: () => {
-    const keys = Object.keys(APPEARANCE_SKINS);
+    if (robots[activeRobotKey]?.skins !== true) return;
+    const keys = APPEARANCE_SKINS.map((skin) => skin.id);
     setAppearance(keys[(keys.indexOf(appearancePreference) + 1) % keys.length]);
   },
 });
 let cameraFollowEnabled = true;
-let cameraPreset = "orbit";
 let lastInferMs = 0;
 // 单次采样抖动可达 3~4 倍，界面只报滑窗分位（保持 60 个样本）。
 const inferSamples = [];
@@ -3014,20 +2914,7 @@ function inferPercentile(p) {
   const sorted = [...inferSamples].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
 }
-// 按机器人包围盒算第一人称锚点：眼睛放头顶下方 6 cm、正面外侧 5 cm，
-// 这样无论 Origo/Mini3/M1 都不会把镜头埋进躯干里。
-function measureFirstPersonRig() {
-  const box = new THREE.Box3().setFromObject(robot);
-  const base = rootLinkNode(bodyNodes);
-  if (box.isEmpty() || !base) return;
-  const top = box.max.z - base.position.z;
-  const halfDepth = Math.max(Math.abs(box.max.x - base.position.x), Math.abs(box.min.x - base.position.x));
-  firstPersonRig = {
-    eyeHeight: Math.max(0.12, top - EYE_DROP),
-    eyeForward: Math.max(0.12, halfDepth + EYE_CLEARANCE),
-  };
-}
-
+// 重置到当前机器人的默认构图；之后仍可拖动旋转、缩放或中键平移。
 function resetView() {
   const config = robots[activeRobotKey];
   view.camera.position.fromArray(config.camera);
@@ -3042,42 +2929,14 @@ function resetView() {
 view.renderer.domElement.addEventListener("pointerdown", (event) => {
   if (event.button === 1) cameraFollowEnabled = false;
 });
-$("cameraPreset").onchange = (event) => {
-  cameraPreset = event.target.value;
-  cameraFollowEnabled = cameraPreset === "follow" || cameraPreset === "fpv";
-  view.orbit.autoRotate = cameraPreset === "spin";
-  view.orbit.enabled = cameraPreset !== "fpv";
-  if (cameraPreset === "fpv") {
-    // 第一人称用更宽的视场（42° 像望远镜）；退出时还原。
-    firstPersonUserFov ??= view.camera.fov;
-    resetFirstPersonCamera(firstPerson);
-    measureFirstPersonRig();
-    setNotice(tr("第一人称：拖动画面转头，松手 1.2 秒后自动回正。"), false);
-  } else if (firstPersonUserFov !== null) {
-    view.camera.fov = firstPersonUserFov;
-    view.camera.updateProjectionMatrix();
-    firstPersonUserFov = null;
-  }
-  if (cameraPreset === "orbit" || cameraPreset === "spin") resetView();
-};
+view.orbit.autoRotate = false;
+view.orbit.enabled = true;
 
-// 第一人称下拖动画面 = 偏头；不能用它拖动机器人（会变成"直视自己"）。
-view.renderer.domElement.addEventListener("pointermove", (event) => {
-  if (cameraPreset !== "fpv" || !event.buttons) return;
-  lookBy(firstPerson, event.movementX || 0, event.movementY || 0, 0.0032, performance.now());
-});
 $("hudFullscreen").onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen?.();
   else void requestSimulatorFullscreen();
 };
-$("hudScreenshot").onclick = () => {
-  view.renderer.render(view.scene, view.camera);
-  const link = document.createElement("a");
-  link.download = `zeroth-simulator-${Date.now()}.png`;
-  link.href = view.renderer.domElement.toDataURL("image/png");
-  link.click();
-  setNotice(tr("截图已保存。"));
-};
+
 $("topManual").onclick = () => onboarding.open();
 // 物理透镜：把接触力与质心画回场景（与"影棚"视图共用同一套 HUD）。
 const lens = createPhysicsLens({
@@ -3090,26 +2949,27 @@ $("hudLens").onclick = () => {
   $("hudLens").setAttribute("aria-pressed", String(on));
   $("lensPanel").hidden = !on;
   if (!on) setNotice(tr("物理透镜已关闭。"));
-  else setNotice(tr("物理透镜：橙色箭头是接触力，黑点是质心。"));
+  else setNotice(tr("物理透镜：高亮箭头是接触力，点是质心，虚线指向地面。"));
 };
-// 主题：默认深色舞台，可切浅色。首屏由 index.html 的内联脚本先落定，这里只负责切换与记忆。
-const THEME_KEY = "zeroth-simulator-theme";
-// 舞台是暗场还是明亮场地：地形重画时要跟着走（renderTerrain 会重设地面颜色）。
-let stageDark = true;
-const applyTheme = (theme) => {
-  const next = theme === "light" ? "light" : "dark";
-  document.documentElement.dataset.theme = next;
-  try { localStorage.setItem(THEME_KEY, next); } catch { /* 隐私模式下忽略 */ }
-  const label = next === "light" ? tr("切换到深色舞台") : tr("切换到浅色");
-  $("hudTheme").title = label;
-  $("hudTheme").setAttribute("aria-label", label);
-  // 舞台跟着主题走：深色是暗场（机器人是主角），浅色是原来的明亮场地。
-  stageDark = next === "dark";
+// 顶部主题开关：场景、HUD 与物理透镜共用同一状态，选择会跨刷新保留。
+const THEME_PREFERENCE_KEY = "zeroth-sim-theme";
+let stageDark = readPreference(THEME_PREFERENCE_KEY, "light") === "dark";
+function applyStageTheme(dark, { persist = true } = {}) {
+  stageDark = Boolean(dark);
+  document.documentElement.dataset.theme = stageDark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", stageDark ? "#0a0f14" : "#ffffff");
+  document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", stageDark ? "dark" : "light");
   view.setStageTheme(stageDark);
-  if (model) renderTerrain();
-};
-$("hudTheme").onclick = () => applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
-applyTheme(document.documentElement.dataset.theme);
+  lens.setDark(stageDark);
+  const button = $("hudTheme");
+  const label = stageDark ? tr("切换浅色模式") : tr("切换深色模式");
+  button.setAttribute("aria-pressed", String(stageDark));
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  if (persist) writePreference(THEME_PREFERENCE_KEY, stageDark ? "dark" : "light");
+}
+$("hudTheme").onclick = () => applyStageTheme(!stageDark);
+applyStageTheme(stageDark, { persist: false });
 
 // 语言：中文 / English。切换会整页重载（界面是命令式逐块更新的，局部重绘会漏），启动屏正好盖住。
 const langButton = $("hudLang");
@@ -3218,9 +3078,10 @@ initializeMujoco()
     $("robotModel").disabled = false;
     layoutLibs();
     installRobotDrag();
-    measureFirstPersonRig();
-    // 换机器人后外观缩略图要跟着换（同一个皮肤在不同机身上长得不一样）。
+// 机型变化后沿用统一轨道构图，不保留第一人称机位状态。
+    // 首屏按机器人能力生成 Roborigo 缩略图，或隐藏 M1-EDU / M3 的外观入口。
     buildAppearanceCards();
+    syncAppearanceAvailability();
     if (import.meta.env.DEV) {
       window.__simulatorDebug = {
         // 地形/安全带等场景几何的检查口（只读，供调试与评审用）
@@ -3239,6 +3100,32 @@ initializeMujoco()
             });
           });
           return out.filter((item) => item.type === "ShapeGeometry" || item.type === "PlaneGeometry");
+        },
+        // 当前机型实际材质（仅 dev）：用于核对商品外观没有串用 Roborigo 皮肤。
+        robotAppearanceInfo: () => {
+          const out = [];
+          robot.traverse((node) => {
+            if (!node.isMesh) return;
+            let cursor = node, link = "";
+            while (cursor && !link) { link = cursor.name || ""; cursor = cursor.parent; }
+            out.push({
+              link,
+              color: node.material?.color?.getHexString?.() ?? null,
+              roughness: node.material?.roughness ?? null,
+              metalness: node.material?.metalness ?? null,
+              env: node.material?.envMapIntensity ?? null,
+              ruled: Boolean(node.material?.userData?.ruleKey),
+              localFinish: node.material?.userData?.uniforms?.uRuleFinish?.value?.toArray?.() ?? null,
+              decals: node.material?.userData?.uniforms?.uDecalCount?.value ?? 0,
+              ruleBase: node.material?.userData?.uniforms?.uRuleBase?.value?.toArray?.() ?? null,
+              brandTextures: node.material?.userData?.uniforms?.uTextureCount?.value ?? 0,
+              brandMap: node.material?.userData?.uniforms?.uTextureCount?.value ? {
+                src: node.material.userData.uniforms.uTextureMap.value?.source?.data?.src ?? null,
+                loaded: Boolean(node.material.userData.uniforms.uTextureMap.value?.source?.data?.complete),
+              } : null,
+            });
+          });
+          return out;
         },
         scenePointToClient: (x, y, z = -.002) => {
           const point = new THREE.Vector3(x, y, z).project(view.camera);
@@ -3341,13 +3228,7 @@ initializeMujoco()
           simulation.command[2] = yaw;
           return [...simulation.command];
         },
-        // 挑战（仅 dev）：审计与自测用，直接开挑战 / 喂进球 / 读状态。
-        challenge: {
-          start: (id) => challenges.start(id),
-          abort: () => challenges.abort(),
-          goal: (side = 1) => challenges.onGoal(side),
-          state: () => ({ running: challenges.running, activeId: challenges.activeId }),
-        },
+
         celebrate: (count = 1) => { celebrate.goal(count); return { count }; },
         simSpeed: () => simSpeed,
         // 拖拽力度标定（仅 dev）：临时覆盖当前机器人的 forcePerWeight / maxSpeed，标定完刷新页面即恢复配置值。
@@ -3504,11 +3385,11 @@ initializeMujoco()
           }
           return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
         },
-        // 相机与根连杆的世界位姿：第一人称取位、跟随逻辑调试用。
+        // 相机与根连杆的世界位姿：跟随逻辑与截图调试用。
         cameraState: () => {
           const base = rootLinkNode(bodyNodes);
           return {
-            preset: cameraPreset,
+            mode: "orbit",
             position: view.camera.position.toArray().map((value) => Number(value.toFixed(3))),
             base: base ? {
               position: base.position.toArray().map((value) => Number(value.toFixed(3))),
@@ -3597,14 +3478,11 @@ initializeMujoco()
     } else {
       $("start").title = tr("策略加载失败，请重新选择策略重试");
     }
-    // 换机型 / 换场景开挑战时整页重载过：URL 里带着要接着开的挑战，这里起跑。
-    // 用完就清掉参数，否则刷新一次又会重开同一关。
-    const pendingChallenge = new URLSearchParams(location.search).get("challenge");
-    if (pendingChallenge) {
-      const url = new URL(location.href);
+    // 旧链接中的挑战参数不再触发任何功能。
+    const url = new URL(location.href);
+    if (url.searchParams.has("challenge")) {
       url.searchParams.delete("challenge");
       history.replaceState(null, "", url);
-      if (policySession) challenges.start(pendingChallenge);
     }
   })
   .catch((error) => {
