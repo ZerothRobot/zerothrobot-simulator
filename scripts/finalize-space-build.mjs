@@ -128,7 +128,7 @@ async function copyDirectory(relativeDirectory) {
 await copyDirectory("textures/soccer");
 // 自托管字体同理：缺了会静默回落到系统字体（汉字子集里没有的字反而看不出问题）。
 // woff2 本体随后由 inlineFonts() 内联成一份 CSS 并从产物里删掉（HF 不接受非 LFS 的二进制文件）。
-for (const family of ["fonts/doto", "fonts/fusion-pixel", "fonts/noto-sans-sc"]) {
+for (const family of ["fonts/doto", "fonts/google-sans-flex", "fonts/ibm-plex-mono", "fonts/fusion-pixel", "fonts/noto-sans-sc"]) {
   await copyDirectory(family);
 }
 

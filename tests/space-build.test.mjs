@@ -40,14 +40,14 @@ test("Space 产物以 Simulator 为唯一页面入口", options, () => {
 });
 
 test("Space 产物带自托管字体（全部内联）", options, () => {
-  // HF 的 pre-receive 钩子拒收非 LFS 的二进制文件：七套字面都以 base64 内联进一份
+  // HF 的 pre-receive 钩子拒收非 LFS 的二进制文件：十一套字面都以 base64 内联进一份
   // fonts/fonts.css（见 scripts/finalize-space-build.mjs），产物里不再有 woff2 文件。
   const css = read("fonts/fonts.css");
-  for (const family of ["Doto", "Fusion Pixel 12px", "Fusion Pixel 12px Mono", "Fusion Pixel 10px", "Noto Sans SC"]) {
+  for (const family of ["Doto", "Google Sans Flex", "IBM Plex Mono", "Fusion Pixel 12px", "Fusion Pixel 12px Mono", "Fusion Pixel 10px", "Noto Sans SC"]) {
     assert.match(css, new RegExp(`font-family:\\s*"?${family}"?`), `缺 ${family}`);
   }
-  assert.equal((css.match(/data:font\/woff2;base64,/g) || []).length, 7, "七套字面都应内联 woff2");
-  for (const weight of ["100 900", "400 500", "600", "700 800"]) {
+  assert.equal((css.match(/data:font\/woff2;base64,/g) || []).length, 11, "十一套字面都应内联 woff2");
+  for (const weight of ["100 900", "400 900", "400 500", "400", "500", "600", "700 800"]) {
     assert.match(css, new RegExp(`font-weight:${weight}`), `缺字重 ${weight}`);
   }
   assert.equal(exists("fonts/doto/doto-latin-variable.woff2"), false, "woff2 本体不应留在产物里");
