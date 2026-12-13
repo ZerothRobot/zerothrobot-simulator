@@ -2,7 +2,7 @@
    响应式：桌面三段式悬浮 / 移动端「舞台优先」
    移动端只做三件事：把舞台还回去、让触控目标够大、别让面板盖住机器人。
      顶栏一行：logo + 机型 / 策略 / 场景（状态只留一颗呼吸灯）
-     舞台左上：开始 / 暂停 + 进球 + 速度；右上：复位 / GitHub / 更多（低频操作收进菜单）
+     舞台左上：开始 / 暂停 + 复位；右上：明暗 / 语言 / GitHub / 更多（比分、速度等收进菜单）
      底部：左摇杆 + 右摇杆 + 页签；页签点开是底部抽屉（横屏贴右侧），
            抽屉只占一半舞台，机器人被顶到看得见的那块区域中央
    ========================================================================== */
@@ -65,8 +65,8 @@
   .hud-tl .hud-row { gap: 6px; }
   .hud-pill { font-size: 12px; min-height: 40px; padding: 0 .7rem; }
   .hud-icon { height: 40px; width: 40px; }
-  /* 右上图标行只留三枚：复位 / GitHub / 更多。GitHub 是这个站的目的（宣传 + 生态），
-     常驻第一层，不许被别的图标挤进「更多」；全屏并进「更多」。 */
+  /* 右上图标行保留明暗 / 语言 / GitHub / 更多。比分、仿真速度、全屏与声音收进菜单，
+     不再挤占主控和全局入口；360px 宽仍保留完整的 40px 触控目标。 */
   #hudIcons > .gh-link {
     background: var(--panel-flat);
     border-color: var(--hair-strong);
@@ -82,6 +82,7 @@
     min-width: 76px;
     padding: 0 14px;
   }
+  #hudIcons > .hud-lang { flex: 0 0 40px; }
   .hud-tl .hud-row > #reset { height: 40px; min-height: 40px; min-width: 44px; }
   .hud-bl, .hud-br { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 10px); }
   .hud-bl { left: max(10px, env(safe-area-inset-left)); }
@@ -126,8 +127,8 @@
     padding: 5px 9px;
     white-space: nowrap;
   }
-  .joystick-label strong { font: 700 20px/20px var(--display-10); }
-  .joystick-label output { background: none; border-radius: 0; color: var(--accent); font: 400 12px/12px var(--mono); overflow: hidden; padding: 0; text-align: right; text-overflow: ellipsis; width: auto; }
+  .joystick-label strong { flex: 0 0 auto; font: 600 12px/16px var(--sans); letter-spacing: 0; }
+  .joystick-label output { background: none; border-radius: 0; color: var(--accent); flex: 1 1 auto; font: 400 10px/14px var(--mono); min-width: 0; overflow: hidden; padding: 0; text-align: right; text-overflow: ellipsis; width: auto; }
   /* 圆盘直接压在舞台上：补一圈外阴影，浅色主题下也能从地面里跳出来。 */
   .joystick-base { box-shadow: inset 0 0 0 8px var(--raised), 0 10px 28px #00000080; }
   .joystick-left { left: max(10px, env(safe-area-inset-left)); }
@@ -179,7 +180,7 @@
   .more-menu[hidden] { display: none; }
   .more-menu:not([hidden]) { animation: menu-pop .16s ease-out; transform-origin: top right; }
   @keyframes menu-pop { from { opacity: 0; transform: translateY(-6px) scale(.97); } to { opacity: 1; transform: none; } }
-  .more-menu > button, .more-menu > a {
+  .more-menu > button, .more-menu > a, .more-menu > .hud-pill {
     align-items: center;
     background: transparent;
     border: 1px solid transparent;
@@ -198,13 +199,17 @@
     width: auto;
   }
   .more-menu > button:hover:not(:disabled), .more-menu > a:hover { background: var(--raised); color: var(--text); }
+  .more-menu > .hud-pill { display: grid; min-width: 0; white-space: nowrap; }
+  .more-menu > .hud-pill[hidden] { display: none; }
+  .more-menu > .hud-pill > span { display: none; }
+  .more-menu > .hud-pill output { min-width: 0; text-align: center; }
   .more-menu > button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   /* 声音按钮在图标行里是"按下=有底板"，搬进菜单后底板会变成一格突兀的灰卡：
      菜单里统一用青色表示开启（选择器要压过 #hudSound[aria-pressed] 的 id 权重）。 */
   .more-menu > #hudSound[aria-pressed="true"] { background: transparent; border-color: transparent; box-shadow: none; color: var(--accent); }
   .more-menu > #hudSound[aria-pressed="true"]::after { color: var(--accent); }
   /* 标签走 data-label：fullscreen 的文字内容由 JS 改写（⛶ / ⤡），不能塞子节点。 */
-  .more-menu > button::after, .more-menu > a::after {
+  .more-menu > button::after, .more-menu > a::after, .more-menu > .hud-pill::after {
     color: var(--text-dim);
     content: attr(data-label);
     font: 500 12px/14px var(--sans);

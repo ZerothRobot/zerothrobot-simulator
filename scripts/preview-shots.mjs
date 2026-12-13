@@ -19,6 +19,7 @@
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
+import { openBrowserSession } from "./lib/browser-harness.mjs";
 
 const args = new Map();
 for (let index = 2; index < process.argv.length; index += 1) {
@@ -32,7 +33,7 @@ const CDP = args.get("cdp") || "http://127.0.0.1:9222";
 const ORIGIN = args.get("origin") || "http://127.0.0.1:5199";
 const OUT = args.get("out") || "public/previews";
 const WIDTH = Number(args.get("width") || 360);
-const HEIGHT = Number(args.get("height") || Math.round(WIDTH / 2)); // 卡片是竖条，默认 0.69 竖版
+const HEIGHT = Number(args.get("height") || Math.round(WIDTH / 0.69)); // 默认宽高比 0.69，保持卡片竖版
 const VIEW = args.get("view") || "full";
 const ROBOT = args.get("robot") || null; // 指定则只出这一台，输出到 <out>/<robot>/
 const ONLY = args.get("skin") || null;
@@ -41,55 +42,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const manifest = JSON.parse(readFileSync(new URL("../src/simulator/appearances.json", import.meta.url), "utf8"));
 
-function connect(url) {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url);
-    const pending = new Map();
-    const errors = [];
-    let nextId = 0;
-    ws.onopen = () => resolve({
-      send(method, params = {}) {
-        return new Promise((res, rej) => {
-          const id = ++nextId;
-          pending.set(id, { res, rej });
-          ws.send(JSON.stringify({ id, method, params }));
-        });
-      },
-      errors,
-      close: () => ws.close(),
-    });
-    ws.onerror = reject;
-    ws.onmessage = (event) => {
-      const message = JSON.parse(event.data);
-      if (message.method === "Runtime.exceptionThrown") {
-        errors.push(message.params?.exceptionDetails?.exception?.description || "exception");
-      }
-      if (message.method === "Runtime.consoleAPICalled" && message.params?.type === "error") {
-        errors.push((message.params.args || []).map((arg) => arg.value || arg.description).join(" "));
-      }
-      if (!message.id) return;
-      const handler = pending.get(message.id);
-      pending.delete(message.id);
-      if (message.error) handler.rej(new Error(`${message.error.code}: ${message.error.message}`));
-      else handler.res(message.result);
-    };
-  });
-}
-
-async function evaluate(send, expression) {
-  const result = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-  if (result.exceptionDetails) {
-    throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
-  }
-  return result.result.value;
-}
-
-await mkdir(OUT, { recursive: true });
-const target = await (await fetch(`${CDP}/json/new?about:blank`, { method: "PUT" })).json();
-const cdp = await connect(target.webSocketDebuggerUrl);
-const send = cdp.send;
-await send("Page.enable");
-await send("Runtime.enable");
+const browser = await openBrowserSession({ cdp: CDP, outDir: OUT });
+const cdp = { errors: browser.runtimeErrors, close: browser.close };
+const send = browser.send;
+const evaluate = (_send, expression) => browser.evaluate(expression);
 // 画布尺寸就是出图比例：2:1。DPR 3 先超采样，截图时再缩到目标宽度。
 // 取景页画布尺寸跟视口一致，所以竖版出图就把视口也设成竖的。
 await send("Emulation.setDeviceMetricsOverride", { width: Math.round(WIDTH / DPR), height: Math.round(HEIGHT / DPR), deviceScaleFactor: DPR, mobile: false });
@@ -137,6 +93,5 @@ for (const skin of skins) {
 }
 
 if (cdp.errors.length) console.warn("页面报错：", cdp.errors.slice(0, 3));
-cdp.close();
-await fetch(`${CDP}/json/close/${target.id}`).catch(() => {});
+await cdp.close();
 console.log(JSON.stringify({ view: VIEW, count: report.length, sample: report[0] }, null, 1));

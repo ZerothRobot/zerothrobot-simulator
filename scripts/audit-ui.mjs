@@ -1,9 +1,9 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
+import { openBrowserSession } from "./lib/browser-harness.mjs";
 
 const ORIGIN = process.env.AUDIT_URL || "http://127.0.0.1:5173/";
 const CDP = process.env.AUDIT_CDP || "http://127.0.0.1:9222";
 const OUT = new URL(process.env.AUDIT_OUT || "../.screenshots/ui-audit-minimal/", import.meta.url);
-await mkdir(OUT, { recursive: true });
 
 // 常见 CSS 视口，而非物理像素；触屏配置会同时改变 pointer / 双摇杆布局。
 const profiles = [
@@ -46,44 +46,9 @@ const selectedProfiles = requestedProfiles.size ? profiles.filter((profile) => r
 const captureProfiles = new Set(["desktop-720", "desktop-fhd", "ultrawide-feedback", "tablet-768", "phone-320", "phone-390", "landscape-568", "landscape-844"]);
 const libraries = ["appearance", "scene", "control", "telemetry"];
 const pages = ["selectors", ...libraries, "more", "manual"];
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const target = await (await fetch(`${CDP}/json/new?about:blank`, { method: "PUT" })).json();
-const ws = new WebSocket(target.webSocketDebuggerUrl);
-await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-let nextId = 0;
-const pending = new Map();
-let runtimeErrors = [];
-ws.onmessage = (event) => {
-  const message = JSON.parse(event.data);
-  if (message.method === "Runtime.exceptionThrown") runtimeErrors.push(message.params?.exceptionDetails?.exception?.description || message.params?.exceptionDetails?.text || "exception");
-  if (message.method === "Runtime.consoleAPICalled" && message.params?.type === "error") runtimeErrors.push((message.params.args || []).map((arg) => arg.value || arg.description).join(" "));
-  if (!message.id) return;
-  const handler = pending.get(message.id);
-  pending.delete(message.id);
-  if (!handler) return;
-  if (message.error) handler.reject(new Error(`${message.error.code}: ${message.error.message}`));
-  else handler.resolve(message.result);
-};
-const send = (method, params = {}) => new Promise((resolve, reject) => {
-  const id = ++nextId;
-  const timer = setTimeout(() => {
-    pending.delete(id);
-    reject(new Error(`${method}: CDP response timed out`));
-  }, 45000);
-  pending.set(id, {
-    resolve: (value) => { clearTimeout(timer); resolve(value); },
-    reject: (error) => { clearTimeout(timer); reject(error); },
-  });
-  ws.send(JSON.stringify({ id, method, params }));
-});
-const evaluate = async (expression) => {
-  const result = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-  if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
-  return result.result.value;
-};
-await send("Page.enable");
-await send("Runtime.enable");
+const browser = await openBrowserSession({ cdp: CDP, outDir: OUT });
+const { send, evaluate, sleep } = browser;
+const runtimeErrors = browser.runtimeErrors;
 
 async function closeOverlays(compact) {
   await evaluate(`(() => {
@@ -261,8 +226,7 @@ for (const profile of selectedProfiles) {
           duplicateIds: [...document.querySelectorAll("[id]")].map((node) => node.id).filter((id, index, all) => all.indexOf(id) !== index),
         };
       })()`);
-      const errors = runtimeErrors;
-      runtimeErrors = [];
+      const errors = runtimeErrors.splice(0);
       const failed = selectionFailed || audit.theme !== theme || audit.documentOverflow || audit.panelOverflow || audit.outside.length || audit.overlaps.length || audit.unnamed.length || audit.smallTargets.length || audit.removedControls.length || audit.duplicateIds.length || audit.componentIssues.length || !audit.contentOnLeft || !audit.uniqueControls || !audit.directControls || (!compact && audit.menuDirection !== "column") || errors.length;
       report.push({ profile: profile.name, viewport: [profile.width, profile.height], dpr: deviceScaleFactor, theme, page, failed: Boolean(failed), selectionState, ...audit, errors });
       if (captureProfiles.has(profile.name)) {
@@ -285,6 +249,5 @@ const summary = {
 };
 await writeFile(new URL("summary.json", OUT), JSON.stringify(summary, null, 2));
 console.log(JSON.stringify({ ...summary, failures: summary.failures.slice(0, 20) }, null, 2));
-ws.close();
-await fetch(`${CDP}/json/close/${target.id}`).catch(() => {});
+await browser.close();
 process.exitCode = summary.failed ? 1 : 0;

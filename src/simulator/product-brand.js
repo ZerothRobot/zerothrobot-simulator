@@ -12,7 +12,7 @@ export const PRODUCT_BRAND_DECALS = {
   bridge: {
     link: "waist_yaw_link",
     axis: "x",
-    center: [0, .17],
+    center: [0, .183],
     size: [.02, .02],
     src: "/brand/zeroth-mark-cyan.png",
   },

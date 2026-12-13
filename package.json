@@ -17,6 +17,8 @@
     "test": "node --test tests/*.test.mjs",
     "pretest": "npm run assets:compress",
     "test:quantization": "node --test tests/quantization/*.test.mjs",
+    "test:browser": "node scripts/verify-browser.mjs",
+    "deploy:space": "node scripts/deploy-space.mjs",
     "check": "npm run build && npm run build:space && npm test && npm run test:quantization"
   },
   "devDependencies": {

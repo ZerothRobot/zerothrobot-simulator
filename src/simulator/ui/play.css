@@ -228,9 +228,11 @@
   .fall-hud.under-challenge { margin-top: 56px; }
 }
 @media (max-width: 340px) {
-  /* 320 宽：左上那行（开始 + 进球 + 速度）会顶到右上图标行，记分牌让位
-     （进球时横幅里仍有计数）。图标行现在只剩 3 个，360 宽已经放得下。 */
-  .score-board { display: none; }
+  /* 320 宽：全局入口保持一行，主按钮和图标都缩小间距；触控目标仍不小于 36px。 */
+  .hud-tl, .hud-tr { gap: 4px; }
+  #hudIcons > .hud-icon, #hudIcons > .gh-link { height: 36px; width: 36px; }
+  #hudIcons > .hud-lang { flex-basis: 36px; }
+  .hud-tl .hud-row > #reset { min-width: 36px; }
 }
 @media (max-width: 560px) {
   .ch-card { padding: 11px 12px; }

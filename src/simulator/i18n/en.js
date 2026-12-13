@@ -257,7 +257,8 @@ export const EN = {
   "右上角「更多」": "the top-right “More” menu",
 
   "右上角「更多」里的「说明」": "“Guide” in the top-right “More” menu",
-  "语言": "Language",
+  "速度": "Speed",
+  "比分": "Score",
   "原地踏步": "March in place",
   "运行失败：{0}": "Run failed: {0}",
   "再来一次": "Play again",

@@ -37,8 +37,8 @@ const flag = (name, fallback) => {
   const index = args.indexOf(name);
   return index === -1 ? fallback : args[index + 1];
 };
-const REF_DIR = resolve(flag("--ref", "C:\\Users\\admin\\Downloads\\reference_xiufu"));
-const DANCE_DIR = resolve(flag("--dance", "C:\\Users\\admin\\Downloads\\dance (copy)"));
+const REF_DIR = resolve(flag("--ref", "reference_xiufu"));
+const DANCE_DIR = resolve(flag("--dance", "dance (copy)"));
 const OUT_DIR = resolve(flag("--out", "public/motions/m1"));
 const VERIFY = args.includes("--verify");
 const DANCE_ONLY = args.includes("--dance-only");

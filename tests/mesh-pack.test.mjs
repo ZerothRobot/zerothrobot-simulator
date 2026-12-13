@@ -27,6 +27,10 @@ const AREA_GAIN_TOLERANCE = 0.02;
 const AREA_LOSS_TOLERANCE = 0.15;
 
 const robotDirectory = (key) => new URL(`../public/robot/${key}/`, import.meta.url);
+const renderSource = (key, file) => {
+  const visual = new URL(`visual/${file}`, robotDirectory(key));
+  return existsSync(visual) ? visual : new URL(file, robotDirectory(key));
+};
 
 function meshDeclarations(xml) {
   return [...xml.matchAll(/<mesh\b[^>]*\bfile="([^"]+)"[^>]*\/?>/g)].map((match) => ({
@@ -111,7 +115,7 @@ for (const { key, mjcf } of ROBOTS) {
     let triangles = 0;
     let sourceTriangles = 0;
     for (const { name, file } of meshDeclarations(xml)) {
-      const stl = readStl(new Uint8Array(readFileSync(new URL(file, robotDirectory(key)))));
+      const stl = readStl(new Uint8Array(readFileSync(renderSource(key, file))));
       const mesh = pack.get(name);
       // 降面只做减法：面数不超过原 STL；≤2000 面的小件原样保留，大的不跌破下限
       // （meshoptimizer 凑够目标面数后可能再合并一簇，实测 2100 -> 1994，故留 10% 余量）。

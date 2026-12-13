@@ -1,39 +1,11 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
+import { openBrowserSession } from "./lib/browser-harness.mjs";
 
 const ORIGIN = process.env.CAPTURE_URL || "http://127.0.0.1:5173/";
 const CDP = process.env.CAPTURE_CDP || "http://127.0.0.1:9222";
 const OUT = new URL(process.env.CAPTURE_OUT || "../.screenshots/m1-refinements/", import.meta.url);
-await mkdir(OUT, { recursive: true });
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const target = await (await fetch(`${CDP}/json/new?about:blank`, { method: "PUT" })).json();
-const ws = new WebSocket(target.webSocketDebuggerUrl);
-await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-let nextId = 0;
-const pending = new Map();
-const runtimeErrors = [];
-ws.onmessage = (event) => {
-  const message = JSON.parse(event.data);
-  if (message.method === "Runtime.exceptionThrown") runtimeErrors.push(message.params?.exceptionDetails?.exception?.description || message.params?.exceptionDetails?.text || "exception");
-  if (message.method === "Runtime.consoleAPICalled" && message.params?.type === "error") runtimeErrors.push((message.params.args || []).map((arg) => arg.value || arg.description).join(" "));
-  if (!message.id) return;
-  const handler = pending.get(message.id);
-  pending.delete(message.id);
-  if (!handler) return;
-  if (message.error) handler.reject(new Error(`${message.error.code}: ${message.error.message}`));
-  else handler.resolve(message.result);
-};
-const send = (method, params = {}) => new Promise((resolve, reject) => {
-  const id = ++nextId;
-  pending.set(id, { resolve, reject });
-  ws.send(JSON.stringify({ id, method, params }));
-});
-const evaluate = async (expression) => {
-  const result = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-  if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
-  return result.result.value;
-};
-await send("Page.enable");
-await send("Runtime.enable");
+const browser = await openBrowserSession({ cdp: CDP, outDir: OUT });
+const { send, evaluate, runtimeErrors, sleep } = browser;
 await send("Emulation.setDeviceMetricsOverride", { width: 1000, height: 1000, deviceScaleFactor: 1, mobile: false });
 await send("Page.navigate", { url: `${ORIGIN}?robot=m1Edu` });
 await sleep(300);
@@ -85,5 +57,5 @@ const checks = [
 ];
 await writeFile(new URL("summary.json", OUT), JSON.stringify({ checks, runtimeErrors, failed: checks.filter((item) => !item.pass).length }, null, 2));
 console.log(JSON.stringify({ checks, runtimeErrors }, null, 2));
-ws.close();
+await browser.close();
 if (checks.some((item) => !item.pass)) process.exitCode = 1;

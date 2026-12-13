@@ -22,6 +22,8 @@ npm run dev          # http://127.0.0.1:5173/ （默认端口，可用 --port �
 | `npm run build:space` | 构建 Hugging Face Space 专用产物到 `dist-space/` |
 | `npm test` | 全部测试（Node 原生 test runner） |
 | `npm run check` | build + build:space + test 一套跑完 |
+| `npm run test:browser` | 统一的桌面／手机、机器人外观与 M3 全身动作浏览器回归 |
+| `npm run deploy:space` | 人工触发的 Space 发布预演；加 `-- --push` 才实际推送 |
 | `npm run assets:compress` | 只重建网格包与 `.gz` 资产 |
 
 页面入口就是仓库根目录的 `index.html`，开发与构建都是单页。
@@ -134,12 +136,56 @@ npm test
 
 覆盖：MJCF 与契约一致性、策略选择、四元数与动作窗口、固定步长回路、网格包编解码、外观规则与缩略图、资产清单、Space 产物结构、构建产物等（用例数随迭代变化，以 `npm test` 输出为准）。`scripts/verify-policy-package.py` 另有一套针对策略包的 Python 校验（契约↔MJCF 对齐、fp32/int8 golden、资产哈希）。
 
+### M3 视觉网格修复
+
+```bash
+python -m venv .venv
+.venv/Scripts/python -m pip install -r scripts/requirements-visual-mesh.txt
+.venv/Scripts/python scripts/repair-visual-meshes.py --robot bridge --meshes waist_yaw_link.STL --target-faces 80000
+node scripts/pack-meshes.mjs --robot bridge
+```
+
+该入口用于胸壳视觉副本维护，只读取原始 STL，并写入 `public/robot/bridge/visual/`；不会改写原始 STL、MJCF、物理网格、关节或策略。视觉副本使用 0.75 mm 体素外壳重建、最大连通壳体、四元降面和 Taubin 平滑；打包时保留副本拓扑，不再二次降面。Linux / macOS 将上述 Python 路径换为 `.venv/bin/python`。
+
 ---
 
 ## 部署
 
-- **Hugging Face Space**：`npm run build:space` 后把 `dist-space/` 上传到 `ZerothRobot/ZerothRobot-simulator`（static SDK，只带运行所需资源与 `README.md` 的 YAML 头）
-- **GitHub Pages / 静态托管**：`npm run build`，`dist/` 直接可服务；`BASE_URL=/子路径/` 可改 basename
+### Hugging Face Space（人工发布）
+
+源码仓库与 Space 部署克隆保持为两个独立仓库。部署克隆默认位于源码仓库的 `../zerothrobot-simulator-space`，可用 `--space-dir` 改为其他**相对源码仓库的路径**。脚本只同步 `dist-space/`，保留部署克隆的 `.git`，并拒绝把部署目录设为源码仓库本身或磁盘根目录。
+
+```bash
+# 预演：完整检查、构建、产物校验和差异统计；不改部署克隆，不推送
+npm run deploy:space
+
+# 实际发布：推源码与 Space，等待目标提交进入 RUNNING，再跑真实线上浏览器回归
+npm run deploy:space -- --push
+```
+
+实际发布还需要一个可连接本机仿真页面的 Chrome DevTools 端点，默认是 `http://127.0.0.1:9222`，可用 `--cdp` 指定。浏览器回归始终打印实际目标 URL；线上目标默认由 Space 远端推导，也可用 `--space-url` 显式指定。
+
+- 只有 `--push` 会修改部署克隆或调用 `git push`；预演可以在有未提交改动时运行。
+- `--push` 要求两个工作区干净、源码在 `sim` 分支、Space 在独立部署克隆中，并在任何推送前完成 CDP 预检。
+- 任一测试、构建、产物检查或状态检查失败都会停止。线上回归失败时脚本返回非零并保留已推送提交，不自动回滚。
+- GitHub 与 HF 凭据只由系统 Git 凭据管理器提供；不要把令牌放进命令行、环境配置、脚本或日志。命令输出会脱敏。
+- Space 部署提交信息记录对应的源码提交短哈希，便于追溯。
+
+### 浏览器回归
+
+```bash
+# 默认检查本地开发服务器；也可以显式指定任何静态站点
+npm run test:browser -- --url http://127.0.0.1:5173/ --profiles desktop,phone
+
+# 旧入口保留兼容，内部调用同一实现
+node scripts/capture-product-appearance.mjs
+```
+
+`verify-browser.mjs` 是发布验收的唯一入口；`capture-m1-refinements.mjs`、`capture-m3-refinements.mjs`、`capture-minimal.mjs`、`audit-ui.mjs` 和 `preview-shots.mjs` 只保留各自的专项截图用途，共用 `scripts/lib/browser-harness.mjs` 的 CDP、超时、异常收集与关闭逻辑。
+
+### 其他静态托管
+
+`npm run build` 后，`dist/` 可直接服务；`BASE_URL=/子路径/` 可改 basename。
 
 ---
 

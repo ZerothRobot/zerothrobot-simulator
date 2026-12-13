@@ -25,6 +25,7 @@
  *    node scripts/pack-meshes.mjs --force
  */
 
+import { existsSync } from "node:fs";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,6 +37,10 @@ import { indexMesh, packMeshes, readStl } from "./mesh-pack-core.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const force = process.argv.includes("--force");
+const raw = process.argv.includes("--raw");
+const onlyIndex = process.argv.indexOf("--only");
+const only = onlyIndex === -1 ? null : process.argv[onlyIndex + 1];
+if (onlyIndex !== -1 && !only) throw new Error("--only requires a robot directory name");
 
 /**
  * 渲染降面口径。
@@ -119,10 +124,15 @@ async function packRobot(directory) {
   let unique = 0;
   let worstError = 0;
   for (const { name, file } of meshFiles) {
-    const bytes = new Uint8Array(await readFile(join(directory, meshPrefix, file)));
+    const originalPath = join(directory, meshPrefix, file);
+    const visualPath = raw ? originalPath : join(directory, "visual", file);
+    const sourcePath = existsSync(visualPath) ? visualPath : originalPath;
+    const bytes = new Uint8Array(await readFile(sourcePath));
     const { count, positions } = readStl(bytes);
     const indexed = indexMesh(positions, count);
-    const render = simplifyForRender(indexed.vertices, indexed.indices, count);
+    const render = sourcePath === visualPath
+      ? { vertices: indexed.vertices, indices: indexed.indices, triangles: count, error: 0 }
+      : simplifyForRender(indexed.vertices, indexed.indices, count);
     sourceTriangles += count;
     triangles += render.triangles;
     unique += render.vertices.length / 3;
@@ -131,12 +141,15 @@ async function packRobot(directory) {
   }
   return {
     meshes, triangles, unique, sourceTriangles, worstError,
-    sourceFiles: meshFiles.map(({ file }) => join(directory, meshPrefix, file)),
+    sourceFiles: meshFiles.map(({ file }) => {
+      const visualPath = raw ? join(directory, meshPrefix, file) : join(directory, "visual", file);
+      return existsSync(visualPath) ? visualPath : join(directory, meshPrefix, file);
+    }),
   };
 }
 
 for (const entry of await readdir(join(root, "public/robot"), { withFileTypes: true })) {
-  if (!entry.isDirectory()) continue;
+  if (!entry.isDirectory() || (only && entry.name !== only)) continue;
   const directory = join(root, "public/robot", entry.name);
   const packed = await packRobot(directory);
   if (!packed) continue;

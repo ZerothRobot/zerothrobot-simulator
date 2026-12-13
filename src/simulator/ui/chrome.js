@@ -1,6 +1,6 @@
 // 顶栏 / 主控条 / HUD 的跨断点重排。
 // 桌面端把「开始 / 复位」「输入」「物理透镜」收进底部主控条，画质并入「场景」页签。
-// 窄屏保留顶部主题开关，低频显示功能收进「更多」。
+// 窄屏保留顶部主题、语言与 GitHub，仿真辅助功能收进「更多」。
 // 纯 DOM 搬移：断点由调用方给（desktop()），组件自己不订阅媒体查询。
 
 import { tr } from "../i18n.js";
@@ -8,10 +8,10 @@ import { tr } from "../i18n.js";
 export function createChrome({ $, desktop }) {
   const ICON_ORDER = ["hudTheme", "hudLang", "hudFullscreen", "hudSound"];
   // [节点 id, 菜单里显示的短标签]：菜单是图标网格，标签走 CSS attr(data-label)。
-  // 主题与物理透镜在两种断点下都有一级入口，不在「更多」中重复出现。
+  // 主题、语言、GitHub 与物理透镜保留一级入口；比分和速度只在「更多」中占用空间。
   const MENU_ITEMS = [
-    ["hudLang", tr("语言")], ["hudSound", tr("声音")],
-    ["hudFullscreen", tr("全屏")], ["topManual", tr("说明")],
+    ["hudSound", tr("声音")], ["hudFullscreen", tr("全屏")],
+    ["topManual", tr("说明")], ["speedChip", tr("速度")], ["scoreBoard", tr("比分")],
   ];
 
   const layout = () => {
@@ -37,6 +37,7 @@ export function createChrome({ $, desktop }) {
 
 
     if (wide) {
+      hudRow?.append($("scoreBoard"), $("speedChip"));
       $("transport").append(inputPill, lensPill, $("start"), $("reset"));
       // 图标按原始顺序回到图标行（更多按钮留在末尾，桌面端 CSS 隐藏）。
       for (const id of ICON_ORDER) icons.insertBefore($(id), moreButton);
@@ -49,7 +50,7 @@ export function createChrome({ $, desktop }) {
       return;
     }
 
-    // 窄屏：开始与复位并列在左上台面；场景只在「场景」页签选择。
+    // 窄屏：开始与复位在左上，全局常用入口在右上，辅助功能收进「更多」。
     hudRow?.prepend($("start"), $("reset"));
     for (const node of [icons, inputPill, lensPill]) $("scene").insertBefore(node, $("osd"));
     menu.replaceChildren();
@@ -57,9 +58,10 @@ export function createChrome({ $, desktop }) {
       node.dataset.label = text;
       menu.append(node);
     }
-    // 主题是一级操作，移动端也留在顶栏，不收进「更多」。
-    const theme = $("hudTheme");
-    if (theme) { delete theme.dataset.label; icons.insertBefore(theme, moreButton); }
+    for (const id of ["hudTheme", "hudLang"]) {
+      const button = $(id);
+      if (button) { delete button.dataset.label; icons.insertBefore(button, moreButton); }
+    }
     // GitHub 常驻图标行第一层（紧挨「更多」）：它挤不进菜单，也就不会被别的图标挤掉。
     if (gh) { delete gh.dataset.label; icons.insertBefore(gh, moreButton); }
     if (quality) menu.append(quality);

@@ -161,7 +161,7 @@ test("M1 与 M3 胸口共用网站青色公司标志资产", () => {
   assert.ok(existsSync(new URL("../public/brand/zeroth-mark-cyan.png", import.meta.url)));
   assert.deepEqual(Object.keys(PRODUCT_BRAND_DECALS).sort(), ["bridge", "m1Edu"]);
   assert.equal(PRODUCT_BRAND_DECALS.bridge.link, "waist_yaw_link");
-  assert.ok(PRODUCT_BRAND_DECALS.bridge.center[1] > .15);
+  assert.equal(PRODUCT_BRAND_DECALS.bridge.center[1], .183);
   assert.equal(PRODUCT_BRAND_DECALS.bridge.src, PRODUCT_BRAND_DECALS.m1Edu.src);
   assert.equal(productAppearanceFor("bridge").parts.waist_yaw_link.textures.length, 1);
 });
