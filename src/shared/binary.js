@@ -55,16 +55,13 @@ async function readArrayBuffer(response, path, onProgress) {
 export async function fetchBinary(path, onProgress) {
   if (path.endsWith(".gz")) return decompressGzip(await cachedFetch(path), onProgress);
   if (supportsGzipDecompression() && !missingGzip.has(path)) {
-    try {
-      const compressed = await cachedFetch(`${path}.gz`);
-      if (compressed.ok && !compressed.headers.get("content-type")?.includes("text/html")) {
-        return await decompressGzip(compressed, onProgress);
-      }
-      missingGzip.add(path);
-    } catch {
-      // 压缩资源不可用时回退到原始文件。
-      missingGzip.add(path);
+    const compressed = await cachedFetch(`${path}.gz`);
+    if (compressed.ok && !compressed.headers.get("content-type")?.includes("text/html")) {
+      // 只有确认不存在压缩文件时才回退。下载或解压异常若回退到原始文件，
+      // 在只发布 .gz 的 Space 上会制造第二个误导性的 404。
+      return await decompressGzip(compressed, onProgress);
     }
+    missingGzip.add(path);
   }
   return readArrayBuffer(await cachedFetch(path), path, onProgress);
 }

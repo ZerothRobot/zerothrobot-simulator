@@ -128,6 +128,10 @@ for (const profile of [{ name: "desktop", width: 1440, height: 1000, mobile: fal
   check(`${profile.name}: M3 黑色面罩与双脚灯带规则`, m3Head?.ruled && m3LeftFoot?.ruled && m3RightFoot?.ruled, { m3Head, m3LeftFoot, m3RightFoot });
   await capture(`${profile.name}-m3-product`);
 
+  await evaluate(`(() => { const select = document.querySelector('#policy'); select.value = 'bridgeMotion'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await waitFor(`document.querySelector('#policy')?.value === 'bridgeMotion' && !document.querySelector('#start')?.disabled`, `${profile.name} M3 whole-body policy`, 90000);
+  check(`${profile.name}: M3 全身动作策略加载`, await evaluate(`document.querySelector('#policy')?.value === 'bridgeMotion' && !document.querySelector('#start')?.disabled`));
+
   // 从 M3 返回 Roborigo，皮肤入口与原选择恢复；再切 M1，商品材质仍不串色。
   await selectRobot("origo");
   check(`${profile.name}: 返回 Roborigo 恢复入口`, await evaluate(`[...document.querySelectorAll('#panelTabs [data-lib="appearance"], #setupTabs [data-lib="appearance"]')].every((tab) => !tab.hidden && getComputedStyle(tab).display !== "none") && document.querySelectorAll('#appearanceCards [data-appearance]').length === 6`));
