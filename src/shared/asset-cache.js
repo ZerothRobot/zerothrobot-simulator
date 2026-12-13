@@ -6,7 +6,7 @@
  *    资产文件名不含哈希，资产内容变更时必须 bump ASSET_CACHE_VERSION。
  */
 
-export const ASSET_CACHE_VERSION = 2;
+export const ASSET_CACHE_VERSION = 3;
 const CACHE_PREFIX = "origo-assets-";
 const CACHE_NAME = `${CACHE_PREFIX}v${ASSET_CACHE_VERSION}`;
 

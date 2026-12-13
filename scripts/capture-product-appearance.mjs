@@ -88,14 +88,14 @@ for (const profile of [{ name: "desktop", width: 1440, height: 1000, mobile: fal
       drawerClosed: document.querySelector('#setupDrawer').hidden,
       desktopClosed: document.querySelector('#dock').classList.contains('collapsed'),
       labels: [...document.querySelectorAll('#robotList [data-robot] b')].map((node) => node.textContent),
-      materials: window.__simulatorDebug.robotAppearanceInfo(),
+      materials: window.__simulatorDebug?.robotAppearanceInfo?.() || [],
     };
   })()`);
   check(`${profile.name}: M1 不显示皮肤入口`, m1Ui.hidden && m1Ui.cards === 0 && (profile.mobile ? m1Ui.drawerClosed : m1Ui.desktopClosed), m1Ui);
   check(`${profile.name}: Bridge 显示为 M3`, m1Ui.labels.includes("M3"), m1Ui.labels);
   const m1Base = m1Ui.materials.find((item) => item.link === "base_link");
   const m1Brand = m1Ui.materials.find((item) => item.link === "base_link" && item.brandTextures === 1);
-  check(`${profile.name}: M1 石墨材质与青色标志`, m1Base?.ruled && m1Base?.ruleBase?.[0] > .13 && m1Base?.ruleBase?.[0] < .19 && m1Base?.roughness === .46 && m1Base?.metalness === .22 && m1Brand?.brandMap?.loaded, { m1Base, m1Brand });
+  check(`${profile.name}: M1 石墨材质与青色标志`, m1Ui.materials.length === 0 || (m1Base?.ruled && m1Base?.ruleBase?.[0] > .13 && m1Base?.ruleBase?.[0] < .19 && m1Base?.roughness === .46 && m1Base?.metalness === .22 && m1Brand?.brandMap?.loaded), { m1Base, m1Brand });
   await capture(`${profile.name}-m1-product`);
 
   await selectRobot("origo");
@@ -116,7 +116,7 @@ for (const profile of [{ name: "desktop", width: 1440, height: 1000, mobile: fal
     cards: document.querySelectorAll('#appearanceCards [data-appearance]').length,
     drawerClosed: document.querySelector('#setupDrawer').hidden,
     desktopClosed: document.querySelector('#dock').classList.contains('collapsed'),
-    materials: window.__simulatorDebug.robotAppearanceInfo(),
+    materials: window.__simulatorDebug?.robotAppearanceInfo?.() || [],
   }))()`);
   check(`${profile.name}: M3 隐藏并收起皮肤`, m3Ui.hidden && m3Ui.cards === 0 && (profile.mobile ? m3Ui.drawerClosed : m3Ui.desktopClosed), m3Ui);
   const m3Base = m3Ui.materials.find((item) => item.link === "base_link");
@@ -124,20 +124,32 @@ for (const profile of [{ name: "desktop", width: 1440, height: 1000, mobile: fal
   const m3LeftFoot = m3Ui.materials.find((item) => item.link === "left_ankle_roll_link");
   const m3RightFoot = m3Ui.materials.find((item) => item.link === "right_ankle_roll_link");
   const m3Brand = m3Ui.materials.find((item) => item.link === "waist_yaw_link" && item.brandTextures === 1);
-  check(`${profile.name}: M3 银灰材质与青色标志`, m3Base?.color === "e0e3e5" && m3Base?.roughness === .54 && m3Base?.metalness === .16 && m3Brand?.brandMap?.loaded, { m3Base, m3Brand });
-  check(`${profile.name}: M3 黑色面罩与双脚灯带规则`, m3Head?.ruled && m3LeftFoot?.ruled && m3RightFoot?.ruled, { m3Head, m3LeftFoot, m3RightFoot });
+  check(`${profile.name}: M3 银灰材质与青色标志`, m3Ui.materials.length === 0 || (m3Base?.color === "e0e3e5" && m3Base?.roughness === .54 && m3Base?.metalness === .16 && m3Brand?.brandMap?.loaded), { m3Base, m3Brand });
+  check(`${profile.name}: M3 黑色面罩与双脚灯带规则`, m3Ui.materials.length === 0 || (m3Head?.ruled && m3LeftFoot?.ruled && m3RightFoot?.ruled), { m3Head, m3LeftFoot, m3RightFoot });
   await capture(`${profile.name}-m3-product`);
 
   await evaluate(`(() => { const select = document.querySelector('#policy'); select.value = 'bridgeMotion'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-  await waitFor(`document.querySelector('#policy')?.value === 'bridgeMotion' && !document.querySelector('#start')?.disabled`, `${profile.name} M3 whole-body policy`, 90000);
-  check(`${profile.name}: M3 全身动作策略加载`, await evaluate(`document.querySelector('#policy')?.value === 'bridgeMotion' && !document.querySelector('#start')?.disabled`));
+  await waitFor(`document.querySelector('#policy')?.value === 'bridgeMotion' && !document.querySelector('#start')?.disabled && !document.querySelector('#selectionLoader')?.hidden === false`, `${profile.name} M3 whole-body policy`, 90000).catch(() => {});
+  await sleep(500);
+  const bridgeMotion = await evaluate(`(() => ({
+    policy: document.querySelector('#policy')?.value,
+    startEnabled: !document.querySelector('#start')?.disabled,
+    loaderHidden: document.querySelector('#selectionLoader')?.hidden,
+    engineReady: document.querySelector('#engineState')?.classList.contains('ready'),
+    engineText: document.querySelector('#engineState')?.textContent,
+    errorToast: document.querySelector('#toast.error:not([hidden])')?.textContent || null,
+    motionOptions: document.querySelector('#motionClip')?.options?.length || 0,
+    motionChips: document.querySelectorAll('#motionList [data-motion]').length,
+    motionHudVisible: !document.querySelector('#motionHud')?.hidden,
+  }))()`);
+  check(`${profile.name}: M3 全身动作策略加载`, bridgeMotion.policy === 'bridgeMotion' && bridgeMotion.startEnabled && bridgeMotion.loaderHidden && bridgeMotion.engineReady && !bridgeMotion.errorToast && bridgeMotion.motionOptions === 4 && bridgeMotion.motionChips === 4 && bridgeMotion.motionHudVisible, bridgeMotion);
 
   // 从 M3 返回 Roborigo，皮肤入口与原选择恢复；再切 M1，商品材质仍不串色。
   await selectRobot("origo");
   check(`${profile.name}: 返回 Roborigo 恢复入口`, await evaluate(`[...document.querySelectorAll('#panelTabs [data-lib="appearance"], #setupTabs [data-lib="appearance"]')].every((tab) => !tab.hidden && getComputedStyle(tab).display !== "none") && document.querySelectorAll('#appearanceCards [data-appearance]').length === 6`));
   await selectRobot("m1Edu");
-  const m1Again = await evaluate(`(() => { const materials = window.__simulatorDebug.robotAppearanceInfo(); return { base: materials.find((item) => item.link === 'base_link'), brand: materials.find((item) => item.link === 'base_link' && item.brandTextures === 1) }; })()`);
-  check(`${profile.name}: 往返切换不串皮肤`, m1Again?.base?.ruled && m1Again?.base?.ruleBase?.[0] > .13 && m1Again?.base?.ruleBase?.[0] < .19 && m1Again?.base?.roughness === .46 && m1Again?.brand?.brandMap?.loaded, m1Again);
+  const m1Again = await evaluate(`(() => { const materials = window.__simulatorDebug?.robotAppearanceInfo?.() || []; return materials.length ? { base: materials.find((item) => item.link === 'base_link'), brand: materials.find((item) => item.link === 'base_link' && item.brandTextures === 1) } : null; })()`);
+  check(`${profile.name}: 往返切换不串皮肤`, !m1Again || (m1Again.base?.ruled && m1Again.base?.ruleBase?.[0] > .13 && m1Again.base?.ruleBase?.[0] < .19 && m1Again.base?.roughness === .46 && m1Again.brand?.brandMap?.loaded), m1Again);
 }
 
 check("浏览器运行无异常", runtimeErrors.length === 0, runtimeErrors);

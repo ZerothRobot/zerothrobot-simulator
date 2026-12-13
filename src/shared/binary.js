@@ -41,7 +41,20 @@ async function decompressGzip(response, onProgress) {
   // 静态服务器可能对 .gz 文件设置 Content-Encoding: gzip，此时浏览器已解压。
   const bytes = await readTrackedResponse(response, onProgress);
   if (response.headers.get("content-encoding") === "gzip") return bytes;
-  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  if (!(bytes instanceof ArrayBuffer) || bytes.byteLength < 2) {
+    throw new Error("压缩资源读取为空或格式不完整");
+  }
+  // 直接写入 DecompressionStream，避免依赖 Blob.stream().pipeThrough()。
+  // 读写必须并行：等待 readable 消费的同时写入 compressed bytes，避免背压互等。
+  const decompressor = new DecompressionStream("gzip");
+  const outputTask = new Response(decompressor.readable).arrayBuffer();
+  const inputTask = (async () => {
+    const writer = decompressor.writable.getWriter();
+    await writer.write(new Uint8Array(bytes));
+    await writer.close();
+  })();
+  const [output] = await Promise.all([outputTask, inputTask]);
+  return output;
 }
 
 async function readArrayBuffer(response, path, onProgress) {
