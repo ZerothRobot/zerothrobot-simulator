@@ -218,6 +218,7 @@ function currentAppearance() {
 // 唯一材质入口：Roborigo 使用用户选择的皮肤；M1-EDU / Bridge 始终使用固定商品外观。
 // 画质切换、机器人切换与皮肤切换都走这里，避免某个路径误把 Roborigo 皮肤套到其他机型。
 function applyActiveAppearance() {
+  invalidateScene();
   const customizable = robots[activeRobotKey]?.skins === true;
   const appearance = customizable ? currentAppearance() : productAppearanceFor(activeRobotKey);
   applyAppearance(robot, appearance, { environment: view.environment() });
@@ -289,7 +290,8 @@ function probeGlRenderer() {
 let lastInput = null;
 let qualityPreference = readPreference(QUALITY_PREFERENCE_KEY, "auto");
 if (!["auto", "full", "balanced", "light"].includes(qualityPreference)) qualityPreference = "auto";
-const detectCaps = () => detectCapabilities({ matchMedia: (query) => matchMedia(query), navigator, window, glRenderer: probeGlRenderer() });
+const glRenderer = probeGlRenderer();
+const detectCaps = () => detectCapabilities({ matchMedia: (query) => matchMedia(query), navigator, window, glRenderer });
 let caps = detectCaps();
 let autoTier = resolveTier(caps, "auto", lastInput);
 let sessionFloor = autoTier;
@@ -297,6 +299,12 @@ const effectiveTier = () => {
   if (qualityPreference !== "auto") return qualityPreference;
   return TIER_RANK[autoTier] < TIER_RANK[sessionFloor] ? autoTier : sessionFloor;
 };
+
+// 事件后的短暂连续绘制用于相机阻尼和界面过渡，手柄轮询独立于画面更新。
+let drawUntil = 0;
+function invalidateScene() {
+  drawUntil = performance.now() + 350;
+}
 
 const view = (() => {
   try {
@@ -307,6 +315,14 @@ const view = (() => {
   }
 })();
 
+for (const event of ["pointerdown", "pointerup", "keydown", "click", "input", "change", "resize", "visibilitychange"]) {
+  window.addEventListener(event, invalidateScene, { capture: true, passive: true });
+}
+THREE.DefaultLoadingManager.onLoad = invalidateScene;
+view.orbit.addEventListener("change", invalidateScene);
+view.renderer.domElement.addEventListener("webglcontextrestored", invalidateScene);
+new ResizeObserver(invalidateScene).observe(view.renderer.domElement);
+
 function updateQualityBadge() {
   const tier = effectiveTier();
   // 画质只由下拉框表达，不再重复显示徽章。
@@ -316,6 +332,7 @@ function updateQualityBadge() {
 }
 
 function applyEffectiveQuality() {
+  invalidateScene();
   view.applyQuality(QUALITY_PROFILES[effectiveTier()]);
   // 机器人材质显式挂着环境贴图（工艺反射强度靠它生效），切档后要跟着换：
   // 有贴图 → 金属反射回来；轻量档 → 贴图摘掉、金属度压回漆面区间，机身不会发黑。
@@ -339,14 +356,22 @@ $("qualitySelect").onchange = () => {
 
 // 混合形态设备按最后一次输入重新判定；只影响自动档。
 // 手柄也要能进来：之前只挂 pointerdown/keydown，所以 OSD 的「输入」永远显示不出手柄。
-function noteInputSource(next) {
-  if (!next || next === lastInput) return;
-  lastInput = next;
+function refreshCapabilities() {
+  const previous = effectiveTier();
   caps = detectCaps();
   autoTier = resolveTier(caps, "auto", lastInput);
   if (TIER_RANK[sessionFloor] > TIER_RANK[autoTier]) sessionFloor = autoTier;
-  applyEffectiveQuality();
+  if (previous !== effectiveTier()) applyEffectiveQuality();
+  else updateQualityBadge();
 }
+function noteInputSource(next) {
+  if (!next || next === lastInput) return;
+  lastInput = next;
+  refreshCapabilities();
+  invalidateScene();
+}
+matchMedia("(pointer: coarse)").addEventListener("change", refreshCapabilities);
+window.addEventListener("resize", refreshCapabilities);
 
 function trackInputType(event) {
   noteInputSource(event.type === "keydown" ? "keyboard" : event.pointerType);
@@ -1231,6 +1256,7 @@ function themedPitchTexture(dark) {
 }
 
 function renderTerrain() {
+  invalidateScene();
   clearTerrainVisual();
   propNodes.clear();
   // 网格在所有场景持续显示；足球场贴图覆盖场内网格，场外与普通地表保持同一套世界坐标网格。
@@ -1272,12 +1298,13 @@ soccerPitchReady.then(() => {
   pitchMesh.material.map = map;
   pitchMesh.material.color.set(0xffffff);
   pitchMesh.material.needsUpdate = true;
+  invalidateScene();
 });
 function soccerTextureSet() {
   if (!soccerTextures) {
     const loader = new THREE.TextureLoader();
     // 球面 UV 是等距圆柱投影：球贴图已按 cube 六面烘成经纬图，直接铺一次，不再平铺。
-    const ball = loader.load("/textures/soccer/ball.png");
+    const ball = loader.load("/textures/soccer/ball.png", invalidateScene);
     ball.colorSpace = THREE.SRGBColorSpace;
     ball.anisotropy = 4;
     soccerTextures = { ball };
@@ -1513,18 +1540,37 @@ async function applyTerrain() {
 }
 
 function setSelectionBusy(busy) {
+  invalidateScene();
   selectionBusy = busy;
   for (const id of ["robotModel", "policy", "motionClip", "start", "reset"]) $(id).disabled = busy;
 }
 
 async function stopSimulation(options) {
   await simulationLifecycle.stop(options);
+  invalidateScene();
 }
+
+const narrowPolicy = matchMedia("(max-width: 560px)");
+function syncPolicyLabels() {
+  for (const option of $("policy").options) {
+    const velocity = policies[option.value]?.taskType === "velocity";
+    if (narrowPolicy.matches && isEnglish()) option.label = velocity ? tr("速度") : tr("动作");
+    else option.removeAttribute("label");
+  }
+}
+narrowPolicy.addEventListener("change", syncPolicyLabels);
+onLangChange(syncPolicyLabels);
 
 function populatePolicies(robotKey, selected) {
   $("policy").replaceChildren(...policiesForRobot(policies, robotKey)
     // 下拉只显示行为本身（速度跟踪 / 全身动作跟踪）；参数细节留给 title 与遥测。
-    .map(([key, policy]) => new Option(policy.label ?? `${policy.taskLabel} · ${policy.name}`, key, false, key === selected)));
+    .map(([key, policy]) => {
+      const label = policy.label ?? `${policy.taskLabel} · ${policy.name}`;
+      const option = new Option(label, key, false, key === selected);
+      option.title = label;
+      return option;
+    }));
+  syncPolicyLabels();
   rail.sync();
 }
 
@@ -1844,6 +1890,7 @@ function checkGoal() {
 }
 
 function reset() {
+  invalidateScene();
   userControls.clearWalkTarget();
   if (!model || !data || !activePolicy) return;
   mujoco.mj_resetData(model, data);
@@ -2395,20 +2442,31 @@ function startSimulation() {
 }
 
 let renderLoopActive = false, renderFrameHandle = null;
-let lastFrameTs = null, lastFrameDelta = 1 / 60, fpsEma = 0, osdLastDraw = 0;
+let lastFrameTs = null, fpsEma = 0, osdLastDraw = 0;
 let osdStepCount = 0, osdLastSteps = 0, osdHzLastTs = 0;
+function updateReadout(id, text) {
+  const node = $(id);
+  if (node.textContent !== text) node.textContent = text;
+}
+
 function renderFrame(timestamp) {
   // 手柄轮询必须跟着渲染循环走：以前写在物理步里，一旦暂停（含切窗口导致的自动暂停）就完全停止轮询，
   // 于是切走再回来、或者重新插拔接收器，都识别不到设备。
   userControls.pollGamepad();
   const now = Number.isFinite(timestamp) ? timestamp : performance.now();
-  lastFrameDelta = lastFrameTs === null ? 1 / 60 : Math.min(0.1, Math.max(0.001, (now - lastFrameTs) / 1000));
+  if (!simulation.running && now > drawUntil && !robotDrag && !ballDrag && !pendingHeightKey && !selectionBusy) {
+    if (lastFrameTs !== null) fpsGovernor.reset();
+    lastFrameTs = null;
+    osdHzLastTs = 0;
+    renderFrameHandle = requestAnimationFrame(renderFrame);
+    return;
+  }
   if (lastFrameTs !== null && now > lastFrameTs) {
     const instant = 1000 / (now - lastFrameTs);
     fpsEma = fpsEma ? fpsEma * .9 + instant * .1 : instant;
   }
   lastFrameTs = now;
-  if (qualityPreference === "auto") fpsGovernor.frame(now, sessionFloor);
+  if (simulation.running && qualityPreference === "auto") fpsGovernor.frame(now, sessionFloor);
   // 物理拍与画面刷新不同步：按调度相位在"上一步"与"当前步"之间插值，画面才不会一格一格跳。
   updateRobot(simulationLifecycle.phase());
   // 球速一帧之内突然跳起来 = 被踢到了：给一声闷响（阈值与限频都在 sound.kick 里）。
@@ -2437,41 +2495,38 @@ function renderFrame(timestamp) {
   if (rootBody) view.followLight(rootBody.position);
   if (userControls.walkTarget) walkTargetMarker.scale.setScalar(1 + Math.sin(now * .005) * .08);
   telemetry.updateTelemetry();
-  // 统一到同一个 100 ms 遥测节拍：之前时钟每帧、Hz/推理 250 ms、曲线 100 ms，
-  // 截图取证时会出现"时钟 38 s 但物理时间 0.02 s"这种自相矛盾的组合。
+  // 可见遥测和时钟共用 100 ms 节拍。
   if (now - osdLastDraw > 100) {
     osdLastDraw = now;
-    $("clock").textContent = `${simulation.elapsed.toFixed(2)} s`;
-    $("osdFps").textContent = `${Math.round(fpsEma)} FPS`;
+    updateReadout("clock", `${simulation.elapsed.toFixed(2)} s`);
+    updateReadout("osdFps", `${Math.round(fpsEma)} FPS`);
     // 实测策略步频：暂停或掉速时如实显示，而不是标称周期。
     const measuredHz = osdHzLastTs ? (osdStepCount - osdLastSteps) * 1000 / (now - osdHzLastTs) : 0;
     osdLastSteps = osdStepCount; osdHzLastTs = now;
     // 暂停时不显示 0 HZ（容易被读成卡顿）：直接写"暂停"，恢复后回到实时步频。
     const hzText = simulation.running ? `${Math.round(measuredHz)} HZ` : tr("暂停");
-    $("osdHz").textContent = hzText;
-    $("devHz").textContent = simulation.running ? `${Math.round(measuredHz)} Hz` : tr("暂停");
-    $("devInferMs").textContent = `${inferPercentile(0.5).toFixed(1)} ms`;
-    $("devInferMs").title = tr("推理 p50 {0} / p95 {1} ms（近 {2} 次）", inferPercentile(0.5).toFixed(2), inferPercentile(0.95).toFixed(2), inferSamples.length);
-    // 收起态也保留关键摘要：控制=当前指令+高度，遥测=Hz/推理/接触。
-    if (data) {
-      $("libControlSummary").innerHTML = `vx <b>${simulation.command[0].toFixed(2)}</b> vy <b>${simulation.command[1].toFixed(2)}</b> ω <b>${simulation.command[2].toFixed(2)}</b> ${tr("高")} <b>${data.qpos[2].toFixed(2)}m</b>`;
-      $("libTelemetrySummary").innerHTML = `<b>${simulation.running ? `${Math.round(measuredHz)}Hz` : tr("暂停")}</b> ${tr("推理")} <b>${inferPercentile(0.5).toFixed(1)}ms</b> ${tr("接触")} <b>${data.ncon ?? 0}</b>`;
+    updateReadout("osdHz", hzText);
+    if ($("devHz").offsetParent) {
+      updateReadout("devHz", simulation.running ? `${Math.round(measuredHz)} Hz` : tr("暂停"));
+      const median = inferPercentile(0.5);
+      updateReadout("devInferMs", `${median.toFixed(1)} ms`);
+      $("devInferMs").title = tr("推理 p50 {0} / p95 {1} ms（近 {2} 次）", median.toFixed(2), inferPercentile(0.95).toFixed(2), inferSamples.length);
     }
-    $("osdDist").textContent = tr("路程 {0} m", odometer.toFixed(1));
-    $("osdTier").textContent = effectiveTier().toUpperCase();
-    $("inputMode").textContent = lastInput ? ({ keyboard: tr("键盘"), touch: tr("触屏"), mouse: tr("鼠标"), pen: tr("触控笔"), gamepad: tr("手柄") })[lastInput] || lastInput : tr("自动");
+    updateReadout("osdDist", tr("路程 {0} m", odometer.toFixed(1)));
+    updateReadout("osdTier", effectiveTier().toUpperCase());
+    updateReadout("inputMode", lastInput ? ({ keyboard: tr("键盘"), touch: tr("触屏"), mouse: tr("鼠标"), pen: tr("触控笔"), gamepad: tr("手柄") })[lastInput] || lastInput : tr("自动"));
     if (lens.isEnabled()) {
       const { vertical, max, contacts, comHeight, weight } = lens.stats;
       const share = weight > 0 ? tr(" · {0}% 体重", Math.round((vertical / weight) * 100)) : "";
-      $("lensVertical").textContent = `${vertical.toFixed(0)} N${share}`;
-      $("lensMax").textContent = `${max.toFixed(0)} N`;
-      $("lensCom").textContent = `${comHeight.toFixed(2)} m`;
-      $("lensContacts").textContent = String(contacts);
+      updateReadout("lensVertical", `${vertical.toFixed(0)} N${share}`);
+      updateReadout("lensMax", `${max.toFixed(0)} N`);
+      updateReadout("lensCom", `${comHeight.toFixed(2)} m`);
+      updateReadout("lensContacts", String(contacts));
     }
   }
   view.orbit.update();
   lens.update();
-  view.renderer.render(view.scene, view.camera);
+  view.render(now, simulation.running);
   renderFrameHandle = requestAnimationFrame(renderFrame);
 }
 function startRenderLoop() {
@@ -2694,7 +2749,9 @@ function syncStageInset() {
     const drawer = $("setupDrawer");
     const sheetOpen = activeLib !== null && !drawer.hidden;
     const landscape = matchMedia("(max-height: 480px)").matches;
-    const top = topBar.getBoundingClientRect().bottom + (landscape ? 12 : 44) + guideInset;
+    // 动作模式画布从顶栏下方开始，避免在投影偏移中重复计算这段高度。
+    const top = topBar.getBoundingClientRect().bottom + (landscape ? 12 : 44) + guideInset
+      - $("trackerViewport").getBoundingClientRect().top;
     if (sheetOpen && landscape) {
       // 横屏抽屉贴右侧：按宽度让出舞台。
       px = drawer.offsetWidth;
@@ -2859,6 +2916,7 @@ function inferPercentile(p) {
 }
 // 重置到当前机器人的默认构图；之后仍可拖动旋转、缩放或中键平移。
 function resetView() {
+  invalidateScene();
   const config = robots[activeRobotKey];
   view.camera.position.fromArray(config.camera);
   view.orbit.target.set(0, 0, config.target);

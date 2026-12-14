@@ -10,7 +10,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
 import { TERRAIN_AREA } from "./config.js";
-import { QUALITY_PROFILES } from "./quality.js";
+import { QUALITY_PROFILES, renderPixelRatio } from "./quality.js";
 
 export function createScene(mount, profile = QUALITY_PROFILES.full) {
   const scene = new THREE.Scene();
@@ -18,10 +18,11 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   const camera = new THREE.PerspectiveCamera(42, 1, 0.01, 100);
   camera.up.set(0, 0, 1);
   camera.position.set(1.6, -2.7, 1.25);
-  // AA 是 WebGL 上下文创建属性，按启动档位定死；运行时切档只动 DPR 与阴影。
+  // 抗锯齿由 WebGL 上下文的启动档位决定。
   const renderer = new THREE.WebGLRenderer({ antialias: profile.aa });
-  let dprCap = profile.dpr;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, dprCap));
+  let quality = profile;
+  let lastShadowTime = -Infinity;
+  renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.enabled = profile.shadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   // 色调映射：没有它，高光直接截断，亮部塑料感；Neutral 保留配色本身的色相（球场绿、机身红不被压灰）。
@@ -69,7 +70,7 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   // 窗口中心始终跟随机器人，并按光空间纹素吸附，远离原点后也不会被裁掉。
   // 足球场 ±3.2 m（纹素 3.1 mm），其余场景 ±5 m（纹素 4.9 mm）。
   let shadowHalf = 3.2;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(profile.shadowSize || 1024, profile.shadowSize || 1024);
   key.shadow.camera.left = -shadowHalf;
   key.shadow.camera.right = shadowHalf;
   key.shadow.camera.top = shadowHalf;
@@ -135,8 +136,8 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     const rig = (stageDark ? LIGHTING.dark : LIGHTING.light)[pbr ? "pbr" : "flat"];
     scene.environment = pbr ? ensureEnvironment() : null;
     scene.environmentIntensity = rig.env;
-    rim.visible = pbr;
-    hemisphere.intensity = rig.hemisphere;
+    rim.visible = pbr && !quality.shadowHz;
+    hemisphere.intensity = rig.hemisphere + (pbr && !rim.visible ? rig.rim * .3 : 0);
     key.intensity = rig.key;
     rim.intensity = rig.rim;
     renderer.toneMappingExposure = rig.exposure;
@@ -549,8 +550,11 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     const width = canvasMount.clientWidth;
     const height = canvasMount.clientHeight;
     if (!width || !height) return;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, dprCap));
-    renderer.setSize(width, height, false);
+    const ratio = renderPixelRatio(quality, width, height, window.devicePixelRatio);
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+    if (renderer.domElement.width !== Math.floor(width * ratio) || renderer.domElement.height !== Math.floor(height * ratio)) {
+      renderer.setSize(width, height, false);
+    }
     camera.aspect = width / height;
     if (stageInsetRight !== 0 || stageInsetUp !== 0) camera.setViewOffset(width, height, stageInsetRight / 2, stageInsetUp / 2, width, height);
     else camera.clearViewOffset();
@@ -567,17 +571,27 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     resize();
   };
   if (typeof ResizeObserver === "function") new ResizeObserver(resize).observe(canvasMount);
-  else window.addEventListener("resize", resize);
+  // 同一窗口跨显示器时，CSS 尺寸可能不变而像素比发生变化。
+  window.addEventListener("resize", resize);
   resize();
 
+  // 暂停时每次按需绘制都刷新阴影，保证复位、姿态切换和拖动后的位置准确。
+  function render(now, running) {
+    if (quality.shadows && (!running || !quality.shadowHz || now - lastShadowTime >= 1000 / quality.shadowHz - 1)) {
+      renderer.shadowMap.needsUpdate = true;
+      lastShadowTime = now;
+    }
+    renderer.render(scene, camera);
+  }
+
   const applyQuality = (next) => {
-    dprCap = next.dpr;
+    quality = next;
+    lastShadowTime = -Infinity;
     const shadowsChanged = renderer.shadowMap.enabled !== next.shadows;
     renderer.shadowMap.enabled = next.shadows;
     key.castShadow = next.shadows;
-    // 轻量档没有阴影就不必付 2048 贴图的代价；有阴影时用 2048 保证边缘不发毛。
-    const size = next.shadows ? 2048 : 1024;
-    if (key.shadow.mapSize.x !== size) {
+    const size = next.shadowSize || 1024;
+    if (!next.shadows || key.shadow.mapSize.x !== size) {
       key.shadow.mapSize.set(size, size);
       key.shadow.map?.dispose();
       key.shadow.map = null;
@@ -592,7 +606,7 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   };
 
   return {
-    scene, camera, renderer, orbit, floor, grid, applyQuality, followLight, setShadowExtent, setStageInset, setStageTheme, setPoolScale,
+    scene, camera, renderer, orbit, floor, grid, render, applyQuality, followLight, setShadowExtent, setStageInset, setStageTheme, setPoolScale,
     // 当前档位可用的环境贴图（轻量档为 null）。机器人材质要显式挂它，
     // 否则 three r163 会用 scene.environmentIntensity 覆盖材质自己的 envMapIntensity。
     environment: () => environmentTexture,

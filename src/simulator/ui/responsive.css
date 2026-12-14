@@ -112,9 +112,6 @@
     padding: 0;
     width: min(164px, calc((100vw - 24px) / 2));
   }
-  /* 卡片外框去掉后，标签行自己做成一枚小胶囊：左边是「移动 / 转向」，右边是实时读数。
-     读数必须一行放完（"vx -0.00 · vy -0.00" 最长 19 字符），所以容器给到 176px、
-     字号压到 10px，再加 nowrap 兜底 —— 折行会把两个摇杆的标签行顶成不等高。 */
   .virtual-joystick { width: min(176px, calc((100vw - 20px) / 2)); }
   .joystick-label {
     background: var(--panel-bottom);
@@ -149,7 +146,7 @@
   #scene.comparison-active .comparison-views { inset: calc(var(--hud-top, 132px) + 19px) 0 0; }
 }
 
-@media (max-width: 890px) {
+@media (max-width: 979px) {
   .osd { display: none !important; }
 }
 
@@ -497,7 +494,7 @@
 /* 触屏设备（摇杆出现）上，左下角原本是 OSD + hero 的位置：OSD 让位，hero 抬到摇杆上方。 */
 @media (min-width: 980px) {
   body[data-touch="true"] .osd { display: none; }
-  body[data-touch="true"] .hero { bottom: calc(var(--joy-h, 0px) + 44px); max-width: min(320px, 30vw); }
+  body[data-touch="true"] .stage-rail { bottom: calc(var(--joy-h, 0px) + 40px); }
   body[data-touch="true"] .hero-kicker { display: none; }
   body[data-touch="true"] .hero-name { font-size: 28px; }
 }
@@ -525,4 +522,47 @@
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+/* 两个摇杆统一预留数值行，负速度也能完整显示。 */
+@media (max-width: 979px) {
+  .joystick-label output { font-family: ui-monospace, monospace; letter-spacing: 0; }
+  .setup-tabs button { min-width: 0; }
+  .stage-rail .hud-tl { max-width: calc(100vw - 20px); }
+}
+@media (max-width: 420px), (min-width: 980px) {
+  .joystick-label { flex-direction: column; gap: 2px; padding: 4px 6px; }
+  .joystick-label strong { font: 600 12px/14px var(--sans); }
+  .joystick-label output { width: auto; padding: 0; white-space: nowrap; font: 500 10px/14px ui-monospace, monospace; }
+}
+@media (min-width: 980px) {
+  .virtual-joystick { width: 168px; }
+  .osd { background: var(--panel-bottom); border-radius: var(--radius-pill); padding: 6px 12px; }
+  .osd span { color: var(--text-dim); }
+}
+@media (max-width: 480px) {
+  #topSelectors:has(#motionClip:not([hidden])) { display: grid; grid-template-columns: 1fr 1fr; }
+  #topSelectors #motionClip:not([hidden]) { grid-column: 1 / -1; }
+  #topSelectors select { width: 100%; }
+}
+@media (min-width: 768px) and (max-width: 979px) {
+  .setup-tabs { left: 50%; transform: translateX(-50%); width: 68%; border-radius: var(--radius) var(--radius) 0 0; }
+  #topSelectors select { max-width: 210px; }
+}
+@media (max-height: 360px) and (max-width: 979px) {
+  .joystick-base { width: 68px; height: 68px; }
+  .hud-bl, .hud-br { bottom: calc(var(--tabs-h) + var(--joy-h) + 10px); }
+}
+
+/* 全身动作策略不接收速度指令。 */
+#scene.comparison-active .virtual-joystick { display: none; }
+@media (min-width: 980px) {
+  #scene.comparison-active .stage-rail { bottom: 86px; }
+}
+@media (max-width: 979px) {
+  #scene.comparison-active .hud-bl, #scene.comparison-active .hud-br { bottom: calc(var(--tabs-h) + 10px); }
+  #scene.comparison-active .motion-hud { max-width: 100%; flex-wrap: wrap; gap: 4px 8px; }
+}
+@media (max-width: 979px) and (max-height: 480px) {
+  #scene.comparison-active .motion-hud span { display: none; }
 }

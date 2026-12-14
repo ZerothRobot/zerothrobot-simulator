@@ -235,7 +235,8 @@
   border-top: 1px solid var(--hair-strong);
   bottom: 0;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   left: 0;
   /* 刘海横屏与底部横条：页签自己让出安全区，--tabs-h（实测高度）随之变大，
      摇杆与抽屉都用它定位，不会压到横条上。 */

@@ -170,27 +170,42 @@
         </div>
       </header>
 
-      <!-- 左上：机型竖排列表 -->
-      <nav class="robot-rail" id="robotRail" aria-label="选择机器人">
-        <p class="rail-kicker">机型</p>
-        <div class="rail-switch" id="robotList" role="group" aria-label="选择机器人"></div>
-      </nav>
+      <div class="stage-rail">
+        <!-- 左上：机型竖排列表 -->
+        <nav class="robot-rail" id="robotRail" aria-label="选择机器人">
+          <p class="rail-kicker">机型</p>
+          <div class="rail-switch" id="robotList" role="group" aria-label="选择机器人"></div>
+        </nav>
 
-      <!-- 左下：超大机型名 + 策略胶囊 -->
-      <section class="hero" id="hero" aria-label="机器人与策略">
-        <p class="hero-kicker">ZEROTH ROBOT · SIMULATOR</p>
-        <h1 class="hero-name" id="railHeadline">Roborigo</h1>
-        <p class="hero-meta" id="railRobotMeta"></p>
-        <div class="hero-policies">
-          <p class="rail-kicker"><span>切换策略</span><output id="railPolicyCount"></output></p>
-          <div class="policy-pills" id="policyList" role="group" aria-label="选择策略"></div>
+        <div class="hud hud-tl">
+          <div class="hud-row">
+            <span id="scoreBoard" class="hud-pill score-board" hidden title="本场进球数"><span>进球</span><output id="scoreValue">0</output></span>
+            <button id="speedChip" class="hud-pill speed-chip" type="button" title="仿真速度：点一下在 1× / 0.5× / 0.25× 之间切换">1×</button>
+          </div>
+          <div id="motionHud" class="motion-hud" hidden><span>参考动作</span><strong id="motionName"></strong><output id="motionClock">0.00 s</output><span>实体跟踪</span></div>
+          <div id="lensPanel" class="lens-panel" hidden aria-label="物理透镜读数">
+            <div class="lens-row"><span>支撑力 ΣFz</span><output id="lensVertical">0 N</output></div>
+            <div class="lens-row"><span>最大接触力</span><output id="lensMax">0 N</output></div>
+            <div class="lens-row"><span>质心高度</span><output id="lensCom">0.00 m</output></div>
+            <div class="lens-row"><span>接触点</span><output id="lensContacts">0</output></div>
+          </div>
         </div>
-        <!-- 跟踪策略的动作选择：桌面端顶栏下拉整条隐藏（.top-selectors），动作改在这里选。 -->
-        <div class="hero-motions" id="heroMotions" hidden>
-          <p class="rail-kicker"><span>切换动作</span><output id="railMotionCount"></output></p>
-          <div class="policy-pills" id="motionList" role="group" aria-label="选择跟踪动作"></div>
-        </div>
-      </section>
+        <!-- 左下：超大机型名 + 策略胶囊 -->
+        <section class="hero" id="hero" aria-label="机器人与策略">
+          <p class="hero-kicker">ZEROTH ROBOT · SIMULATOR</p>
+          <h1 class="hero-name" id="railHeadline">Roborigo</h1>
+          <p class="hero-meta" id="railRobotMeta"></p>
+          <div class="hero-policies">
+            <p class="rail-kicker"><span>切换策略</span><output id="railPolicyCount"></output></p>
+            <div class="policy-pills" id="policyList" role="group" aria-label="选择策略"></div>
+          </div>
+          <!-- 跟踪策略的动作选择：桌面端顶栏下拉整条隐藏（.top-selectors），动作改在这里选。 -->
+          <details class="hero-motions" id="heroMotions" open hidden>
+            <summary class="rail-kicker"><span>切换动作</span><output id="railMotionCount"></output></summary>
+            <div class="policy-pills" id="motionList" role="group" aria-label="选择跟踪动作"></div>
+          </details>
+        </section>
+      </div>
 
       <!-- 右侧：纵向功能栏。点击某项后，对应内容直接在图标栏左侧展开。 -->
       <aside id="dock" class="dock panel" aria-label="仿真库">
@@ -235,7 +250,6 @@
           </section>
           <section class="lib" id="libControl" data-lib="control">
             <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>控制</b></header>
-            <div class="lib-summary" id="libControlSummary"></div>
             <div class="lib-body" id="libControlBody">
               <div id="wbCmdSlot"></div><div class="body-vel" id="bodyVel" aria-label="机身系速度回读（vx / vy / ω）">
                 <div><span>vx 线速度</span><output id="bodyVx">0.00</output></div>
@@ -246,7 +260,6 @@
           </section>
           <section class="lib" id="libTelemetry" data-lib="telemetry">
             <header class="lib-head"><b><i class="lib-ic" aria-hidden="true"></i>遥测</b></header>
-            <div class="lib-summary" id="libTelemetrySummary"></div>
             <div class="lib-body" id="libTelemetryBody">
               <div id="wbTelemetrySlot"></div>
               <div class="dev-state">
@@ -262,19 +275,6 @@
       <!-- 底部居中：主控条（桌面端由 JS 把开始 / 复位 / 视角搬进来） -->
       <footer class="transport" id="transport" aria-label="主控"></footer>
 
-      <div class="hud hud-tl">
-        <div class="hud-row">
-          <span id="scoreBoard" class="hud-pill score-board" hidden title="本场进球数"><span>进球</span><output id="scoreValue">0</output></span>
-          <button id="speedChip" class="hud-pill speed-chip" type="button" title="仿真速度：点一下在 1× / 0.5× / 0.25× 之间切换">1×</button>
-        </div>
-        <div id="motionHud" class="motion-hud" hidden><span>参考动作</span><strong id="motionName"></strong><output id="motionClock">0.00 s</output><span>实体跟踪</span></div>
-        <div id="lensPanel" class="lens-panel" hidden aria-label="物理透镜读数">
-          <div class="lens-row"><span>支撑力 ΣFz</span><output id="lensVertical">0 N</output></div>
-          <div class="lens-row"><span>最大接触力</span><output id="lensMax">0 N</output></div>
-          <div class="lens-row"><span>质心高度</span><output id="lensCom">0.00 m</output></div>
-          <div class="lens-row"><span>接触点</span><output id="lensContacts">0</output></div>
-        </div>
-      </div>
       <div class="hud hud-tr" id="hudIcons" role="group" aria-label="显示与声音">
         <button id="hudTheme" class="hud-icon" type="button" aria-pressed="false" title="切换深色模式" aria-label="切换深色模式"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="theme-moon" d="M20 15.3A8.4 8.4 0 0 1 8.7 4 8.4 8.4 0 1 0 20 15.3Z"/><g class="theme-sun"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4"/></g></svg></button>
 
@@ -377,7 +377,7 @@
           <div><p class="panel-kicker">SIMULATOR / TELEMETRY</p><strong>策略监测</strong></div>
 
         </div>
-        <div class="telemetry-summary"><span title="机器人基座在世界坐标里的位置">位置 <output id="bodyPosition">x 0.00 · y 0.00 · z 0.00</output></span></div>
+        <div class="telemetry-summary"><span title="机器人基座在世界坐标里的位置">位置 <output id="bodyPosition">x 0.00 · y 0.00 · z 0.00</output></span><span>接触 <output id="bodyContacts">0</output></span></div>
         <canvas id="actionChart" width="320" height="132" role="img" aria-label="机体运动曲线：三轴角速度与三轴线速度，横轴为最近 90 帧"></canvas>
         <p class="chart-caption">实线是角速度 ω(rad/s)，虚线是姿态角(°)；两条线各自缩放。</p>
         <div id="actionValues" class="action-values" aria-label="当前机体角速度与线速度"></div>

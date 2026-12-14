@@ -86,7 +86,7 @@
 
 /* ---------- HUD ---------- */
 .hud { display: flex; gap: 6px; position: absolute; z-index: 3; }
-.hud-tl { align-items: flex-start; flex-direction: column; left: 24px; top: 338px; }
+.hud-tl { align-items: flex-start; flex-direction: column;  }
 .hud-tr { gap: 6px; }
 .hud-bl { bottom: calc(var(--dock-h, 0px) + var(--tabs-h, 0px) + var(--joy-h, 0px) + 12px); left: 12px; }
 .hud-br { bottom: calc(var(--dock-h, 0px) + var(--tabs-h, 0px) + var(--joy-h, 0px) + 12px); right: 12px; }

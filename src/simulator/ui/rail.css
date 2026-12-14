@@ -2,7 +2,7 @@
    左上机型轨 + 左下 hero
    ========================================================================== */
 
-.robot-rail { left: 24px; position: absolute; top: 104px; width: 268px; z-index: 4; }
+.robot-rail { width: min(100%, 268px); }
 .rail-kicker { display: flex; gap: 8px; margin-bottom: 10px; }
 .rail-kicker output { color: var(--text-faint); }
 .rail-switch { counter-reset: rail; display: grid; }
@@ -48,23 +48,7 @@
 .rail-switch .rail-item.sel i { color: var(--text-dim); }
 
 /* ---------- 左下 hero：超大机型名 + 策略胶囊 ---------- */
-.hero { bottom: 54px; left: 24px; max-width: min(420px, 38vw); pointer-events: none; position: absolute; z-index: 4; }
-/* 垫底：hero 直接压在 3D 画面上，草地是亮绿色：没有这层底，浅色主题里的青色眉标与等宽小字就读不清。
-   只垫底色，不叠点阵（点阵压在草地上又碎又脏），底色用二维遮罩：左下角实、向上与向右淡出，没有硬边。 */
-.hero::before {
-  background: var(--hero-plate);
-  bottom: -54px;
-  content: "";
-  left: -24px;
-  -webkit-mask-composite: source-in;
-  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 34%, transparent 94%), linear-gradient(180deg, transparent 0%, #000 46%, #000 100%);
-  mask-composite: intersect;
-  mask-image: linear-gradient(90deg, #000 0%, #000 34%, transparent 94%), linear-gradient(180deg, transparent 0%, #000 46%, #000 100%);
-  position: absolute;
-  right: -180px;
-  top: -140px;
-  z-index: -1;
-}
+.hero { position: relative; isolation: isolate; }
 .hero-kicker { display: none; }
 .hero-name {
   font: 900 32px/34px var(--display);
@@ -98,4 +82,88 @@
   border-color: var(--accent-fill);
   color: var(--accent-ink);
   font-weight: 700;
+}
+
+/* 左栏在手机上只保留浮动控制区。桌面上由机型和读数的实际高度决定动作列表的可用空间。 */
+.stage-rail { display: contents; }
+.hero-motions summary { align-items: center; cursor: pointer; list-style: none; }
+.hero-motions summary::-webkit-details-marker { display: none; }
+.hero-motions summary::after { content: "+"; font: 600 16px/16px var(--sans); }
+.hero-motions[open] summary::after { content: "-"; }
+
+@media (min-width: 980px) {
+  .stage-rail {
+    position: absolute;
+    z-index: 4;
+    inset: 92px auto 86px 24px;
+    width: min(390px, 32vw);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    pointer-events: none;
+  }
+  .stage-rail > * { pointer-events: auto; }
+  .stage-rail .hud-tl { position: static; flex: none; max-width: 100%; }
+  .stage-rail .motion-hud { flex-wrap: wrap; gap: 5px 10px; }
+  .robot-rail, .hero {
+    background: color-mix(in srgb, var(--panel-flat) 92%, transparent);
+    border: 1px solid var(--hair);
+    border-radius: var(--radius);
+    padding: 12px;
+  }
+  .rail-switch .rail-item i, .stage-rail .rail-kicker output { color: var(--text-dim); }
+  .hero {
+    display: flex;
+    flex-direction: column;
+    margin-top: auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+    width: fit-content;
+    max-width: 100%;
+  }
+  .hero-motions[open]:not([hidden]) { display: flex; flex-direction: column; min-height: 72px; }
+  .hero-motions .policy-pills { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .hero-motions .rail-item { padding: 0 12px; }
+  .stage-rail .rail-kicker { margin-bottom: 8px; }
+  .stage-rail .hero-motions:not([open]) summary { margin-bottom: 0; }
+  .stage-rail .policy-pills { gap: 6px; }
+  .stage-rail .policy-pills button { padding-inline: 11px; }
+  body[data-touch="true"] .policy-pills button { min-height: 40px; }
+}
+
+/* 平板和矮屏使用横排机型选择。窄窗口只滚动左栏，摇杆及主控条保留在栏外。 */
+@media (min-width: 980px) and (max-width: 1199px), (min-width: 980px) and (max-height: 850px) {
+  .stage-rail { inset: 80px auto 82px 16px; width: min(350px, 33vw); gap: 8px; }
+  .robot-rail { width: 100%; padding: 4px; }
+  .robot-rail .rail-kicker, .rail-switch .rail-item i, .rail-switch .rail-item::before,
+  .stage-rail .hero-name, .stage-rail .hero-meta { display: none; }
+  .rail-switch { grid-template-columns: repeat(3, 1fr); gap: 3px; }
+  .rail-switch .rail-item, .rail-switch .rail-item.sel {
+    display: flex; justify-content: center; border: 0; padding: 0 3px; min-height: 36px; border-radius: var(--radius-sm);
+  }
+  .rail-switch .rail-item + .rail-item { border: 0; }
+  .rail-switch .rail-item b, .rail-switch .rail-item.sel b { font: 650 13px/18px var(--sans); }
+  .rail-switch .rail-item.sel { background: var(--accent-fill); color: var(--accent-ink); }
+  .hero { padding: 10px; }
+  .hero:has(.hero-motions:not([hidden])) { width: 100%; }
+  .hero-policies { margin: 0; }
+  .hero-motions { margin-top: 10px; }
+  .stage-rail .policy-pills button { padding-inline: 9px; }
+}
+@media (min-width: 980px) and (max-height: 650px) {
+  .stage-rail .hero-policies .rail-kicker { display: none; }
+  .stage-rail .motion-hud span { display: none; }
+  .stage-rail .hud-tl { max-height: 40%; overflow: auto; }
+}
+@media (min-width: 2560px) and (min-height: 1200px) {
+  .stage-rail, .top-bar, .transport, .dock, .osd { zoom: 1.25; }
+}
+@media (min-width: 3400px) and (min-height: 1700px) {
+  .stage-rail, .top-bar, .transport, .dock, .osd { zoom: 1.5; }
+}
+@media (min-width: 980px) and (max-height: 540px) {
+  .stage-rail .hud-tl { flex-flow: row wrap; align-items: center; }
+  .stage-rail .motion-hud { letter-spacing: 0; }
+  .stage-rail .hero-motions { margin-top: 6px; }
+  .stage-rail .hero-motions summary { margin-bottom: 4px; }
 }

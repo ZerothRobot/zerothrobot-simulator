@@ -143,21 +143,25 @@ export function createTelemetry({ $, getContext }) {
 
   function updateTelemetry() {
     if (performance.now() - lastTelemetryDraw < 100) return;
-    const { data, terrainSlotSet } = getContext();
+    const { data } = getContext();
     if (!data) return;
     lastTelemetryDraw = performance.now();
     const twist = readTwist(data);
     twistHistory.push(twist.series);
     if (twistHistory.length > HISTORY_LENGTH) twistHistory.shift();
     const num = (v) => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);
-    legendValues.forEach((output, index) => { output.textContent = num(twist.series[index]); });
-    $("bodyPosition").textContent = `x ${num(data.qpos[0])} · y ${num(data.qpos[1])} · z ${num(data.qpos[2])} m`;
+    if ($("monitorPanel").offsetParent) {
+      legendValues.forEach((output, index) => { output.textContent = num(twist.series[index]); });
+      $("bodyContacts").textContent = String(data.ncon ?? 0);
+      $("bodyPosition").textContent = `x ${num(data.qpos[0])} · y ${num(data.qpos[1])} · z ${num(data.qpos[2])} m`;
+      drawActionChart();
+    }
+    if (!$("bodyVel").offsetParent) return;
     // 控制区回读机体系线速度（与曲线同一份数据）。
     $("bodyVx").textContent = `${num(twist.body[0])} m/s`;
     $("bodyVy").textContent = `${num(twist.body[1])} m/s`;
     // 第三格跟速度指令的第三轴保持一致：yaw 是角速度，单位 rad/s。
     $("bodyWz").textContent = `${num(twist.series[2])} rad/s`;
-    if ($("monitorPanel").offsetParent) drawActionChart();
   }
 
   return { drawActionChart, updateTelemetry, reset };

@@ -88,7 +88,6 @@ export const EN = {
   "俯仰角速度": "Pitch rate",
   "复位": "Reset",
   "该策略不接收速度指令": "This policy takes no velocity command",
-  "高": "h",
   "高台": "Platform",
 
   "关": "off",
