@@ -72,6 +72,9 @@ test("远端URL推导与日志脱敏不包含凭据", () => {
   assert.ok(!output.includes(fakeGithub));
   assert.ok(!output.includes("user:credential"));
   assert.equal(safeRemoteUrl("https://user:credential@huggingface.co/spaces/example/simulator"), "https://huggingface.co/spaces/example/simulator");
+  // 本机源码仓库是 SSH 远端：折算成 https 只用于校验，不改变推送方式。
+  assert.equal(safeRemoteUrl("git@github.com:example/simulator.git"), "https://github.com/example/simulator.git");
+  assert.equal(safeRemoteUrl("ssh://git@github.com/example/simulator.git"), "https://github.com/example/simulator.git");
   assert.equal(spaceApiUrl(spaceRemote), "https://huggingface.co/api/spaces/example/simulator");
   assert.equal(defaultSpaceUrl(spaceRemote), "https://example-simulator.static.hf.space/");
   assert.equal(redactPaths("failed at /workspace/source/scripts/check.mjs", ["/workspace/source"]), "failed at ./scripts/check.mjs");

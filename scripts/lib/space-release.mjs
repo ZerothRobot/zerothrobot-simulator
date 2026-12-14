@@ -80,6 +80,12 @@ export function releaseHelp() {
 
 export function safeRemoteUrl(value) {
   const text = String(value || "").trim();
+  // 源码仓库常用 SSH 远端（git@github.com:owner/repo.git）：这里只把它折算成 https
+  // 供 host / path 校验用，真正的推送仍由仓库自己配置的远端与凭据完成。
+  const scp = text.match(/^(?:[\w.-]+@)?([\w.-]+\.[a-z]{2,}):(.+)$/i);
+  if (scp) return `https://${scp[1]}/${scp[2].replace(/^\/+/, "")}`;
+  const ssh = text.match(/^ssh:\/\/(?:[\w.-]+@)?([^/]+)(\/.*)$/i);
+  if (ssh) return `https://${ssh[1]}${ssh[2]}`;
   if (!/^https?:\/\//i.test(text)) return redactSecrets(text);
   const url = new URL(text);
   url.username = "";
