@@ -144,7 +144,7 @@ test("M1 商品外观保留中性石墨灰、反光面罩、公司标志与灰�
   assert.ok(product.parts.right_arm_elbow_roll_link.blocks.some((block) => block.axis === "y" && block.to === .3 && block.color === "#85898b"));
 });
 
-test("M3 商品外观保留反光面罩、双像素眼睛、黑手与鞋底灯带", () => {
+test("Bridge 商品外观保留反光面罩、双像素眼睛、黑手与鞋底灯带", () => {
   const product = productAppearanceFor("bridge");
   const head = product.parts.head_link;
   assert.ok(head.regions.some((region) => region.color === "#0b1015" && region.center[2] === -.13 && region.size[2] === .54));
@@ -160,7 +160,7 @@ test("M3 商品外观保留反光面罩、双像素眼睛、黑手与鞋底灯�
   }
 });
 
-test("M1 与 M3 胸口共用网站青色公司标志资产", () => {
+test("M1 与 Bridge 胸口共用网站青色公司标志资产", () => {
   assert.ok(existsSync(new URL("../public/brand/zeroth-logo.png", import.meta.url)));
   assert.ok(existsSync(new URL("../public/brand/zeroth-mark-cyan.png", import.meta.url)));
   assert.deepEqual(Object.keys(PRODUCT_BRAND_DECALS).sort(), ["bridge", "m1Edu"]);

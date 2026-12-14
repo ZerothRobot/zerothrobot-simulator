@@ -83,7 +83,7 @@ for (const profile of selectedProfiles) {
   const deviceScaleFactor = ["desktop-fhd", "phone-390", "landscape-844"].includes(profile.name) ? 2 : 1;
   await send("Emulation.setDeviceMetricsOverride", { width: profile.width, height: profile.height, deviceScaleFactor, mobile: profile.mobile });
   await send("Emulation.setTouchEmulationEnabled", { enabled: profile.mobile, maxTouchPoints: profile.mobile ? 5 : 1 });
-  // 全页面组件审计固定使用 Roborigo（唯一有外观皮肤的机型）；M1/M3 的入口与材质由 capture-product-appearance.mjs 专项检查。
+  // 全页面组件审计固定使用 Roborigo（唯一有外观皮肤的机型）；M1/Bridge 的入口与材质由 capture-product-appearance.mjs 专项检查。
   await send("Page.navigate", { url: new URL("?robot=origo", ORIGIN).href });
   await sleep(250);
   await evaluate(`localStorage.setItem("zeroth-simulator-onboarding-v5", "done")`);

@@ -21,7 +21,7 @@ while (Date.now() - started < 60000) {
   if (ready) break;
   await sleep(250);
 }
-if (!ready) throw new Error("M3 did not become ready");
+if (!ready) throw new Error("Bridge did not become ready");
 await evaluate(`document.querySelector("dialog[open]")?.close(); document.querySelector("#panelTabs [data-lib='scene']").click()`);
 await sleep(150);
 await evaluate(`document.querySelector("#libScene [data-scene-preset='flat']").click()`);
@@ -58,7 +58,7 @@ const checks = [
   { name: "面罩局部反光", pass: JSON.stringify(head?.localFinish) === JSON.stringify([.16, .32, 1]), details: head },
   { name: "左手黑色局部反光", pass: JSON.stringify(leftHand?.localFinish) === JSON.stringify([.24, .22, 1]), details: leftHand },
   { name: "右手黑色局部反光", pass: JSON.stringify(rightHand?.localFinish) === JSON.stringify([.24, .22, 1]), details: rightHand },
-  { name: "M3胸口网站青色标志", pass: brands.length === 1 && brands[0].brandMap?.loaded && brands[0].brandMap?.src?.endsWith("/brand/zeroth-mark-cyan.png"), details: brands },
+  { name: "Bridge胸口网站青色标志", pass: brands.length === 1 && brands[0].brandMap?.loaded && brands[0].brandMap?.src?.endsWith("/brand/zeroth-mark-cyan.png"), details: brands },
   { name: "无运行异常", pass: runtimeErrors.length === 0, details: runtimeErrors },
 ];
 await writeFile(new URL("summary.json", OUT), JSON.stringify({ checks, runtimeErrors, failed: checks.filter((item) => !item.pass).length }, null, 2));

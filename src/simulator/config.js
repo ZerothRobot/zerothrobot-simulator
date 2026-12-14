@@ -171,7 +171,7 @@ export const robots = {
   //     已经倒地的机器人用 fallenForcePerWeight，保证倒了也拖得动。
   // height 是根连杆的生成高度（qpos[2]，接近 IMU 高度），不是机器人的身高。
   // standingHeight 是脚底到头顶的实测身高，只用于界面展示；加载后会被渲染网格的实测值覆盖。
-  bridge: { label: "M3", name: tr("M3 · 21 自由度"), scene: "robot/bridge/bridge.xml", jointNames: bridgeJointNames, actuatorNames: bridgeJointNames.map(name => `${name}_ctrl`), height: .43625, standingHeight: .87, camera: [1.4, -2.2, 1.05], target: .65, defaultPolicy: "bridgeWalk", drag: { forcePerWeight: .6 } },
+  bridge: { label: "Bridge", name: tr("Bridge · 21 自由度"), scene: "robot/bridge/bridge.xml", jointNames: bridgeJointNames, actuatorNames: bridgeJointNames.map(name => `${name}_ctrl`), height: .43625, standingHeight: .87, camera: [1.4, -2.2, 1.05], target: .65, defaultPolicy: "bridgeWalk", drag: { forcePerWeight: .6 } },
   m1Edu: { label: "M1-EDU", name: tr("M1-EDU · 18 自由度"), scene: "robot/m1_edu/m1_edu.xml", jointNames: m1EduJointNames, actuatorNames: m1EduJointNames.map(name => name.replace(/_joint$/, "_joint_motor")), height: .275, standingHeight: .28, camera: [1.05, -1.8, .82], target: .42, defaultPolicy: "m1EduVelocity", drag: { forcePerWeight: .12, stabilize: true, tiltFull: .9995, tiltTaper: .99, fallenForcePerWeight: 1 } },
   // skins 是界面能力开关：只有 Roborigo 读取皮肤清单与缩略图，其他机型使用固定商品外观。
   origo: { label: "Roborigo", name: tr("Roborigo · 21 自由度"), scene: "robot/origo/origo.xml", jointNames: origoJointNames, actuatorNames: origoJointNames.map(name => name.replace(/_joint$/, "_joint_motor")), height: .40, standingHeight: .66, camera: [1.5, -2.8, 1.35], target: .32, defaultPolicy: "origoRlJaxPosture0319", skins: true, drag: { forcePerWeight: .6, shove: true } },

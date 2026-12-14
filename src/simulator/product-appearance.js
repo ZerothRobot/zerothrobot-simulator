@@ -1,4 +1,4 @@
-// M1-EDU / M3 的固定商品外观。
+// M1-EDU / Bridge 的固定商品外观。
 // Roborigo 的可换皮肤仍由 appearances.json + robot-assets.js 负责；这里不读取皮肤偏好，
 // 只描述另外两款机器人的机身配色、黑色面罩、鞋底灯带与独立 PBR 档位。
 
@@ -98,7 +98,7 @@ const PRODUCT_APPEARANCES = { m1Edu: M1_GRAPHITE, bridge: M3_SILVER };
 export const productAppearanceFor = (robotKey) => PRODUCT_APPEARANCES[robotKey] || null;
 
 // applyAppearance 先提供统一的取色与规则着色，再用这里的档位恢复商品图的材质反差。
-// M1 是中性石墨漆配局部反光面罩；M3 是银灰缎面壳。两者都不走 Roborigo 的彩色金属漆参数。
+// M1 是中性石墨漆配局部反光面罩；Bridge 是银灰缎面壳。两者都不走 Roborigo 的彩色金属漆参数。
 const PRODUCT_FINISH = {
   m1Edu: {
     default: { roughness: .5, metalness: .18, env: .48 },

@@ -215,7 +215,7 @@ if (!APPEARANCE_SKINS.some((skin) => skin.id === appearancePreference)) appearan
 function currentAppearance() {
   return appearancePreference;
 }
-// 唯一材质入口：Roborigo 使用用户选择的皮肤；M1-EDU / M3 始终使用固定商品外观。
+// 唯一材质入口：Roborigo 使用用户选择的皮肤；M1-EDU / Bridge 始终使用固定商品外观。
 // 画质切换、机器人切换与皮肤切换都走这里，避免某个路径误把 Roborigo 皮肤套到其他机型。
 function applyActiveAppearance() {
   const customizable = robots[activeRobotKey]?.skins === true;
@@ -2634,7 +2634,7 @@ function openPanelTab(key, { persist = true } = {}) {
   syncPanel();
   if (persist) persistPanel();
 }
-// 外观是 Roborigo 专属能力。切到 M1-EDU / M3 时同时收起已经打开的外观页，
+// 外观是 Roborigo 专属能力。切到 M1-EDU / Bridge 时同时收起已经打开的外观页，
 // 而不是只隐藏按钮、把空面板留在屏幕上；切回 Roborigo 后入口自然恢复。
 function syncAppearanceAvailability() {
   const available = robots[activeRobotKey]?.skins === true;
@@ -3019,7 +3019,7 @@ initializeMujoco()
     layoutLibs();
     installRobotDrag();
 // 机型变化后沿用统一轨道构图，不保留第一人称机位状态。
-    // 首屏按机器人能力生成 Roborigo 缩略图，或隐藏 M1-EDU / M3 的外观入口。
+    // 首屏按机器人能力生成 Roborigo 缩略图，或隐藏 M1-EDU / Bridge 的外观入口。
     buildAppearanceCards();
     syncAppearanceAvailability();
     if (import.meta.env.DEV) {

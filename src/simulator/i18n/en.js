@@ -265,7 +265,7 @@ export const EN = {
   "左摇杆移动，右摇杆转向。推动摇杆即切入手动接管。": "Left stick moves, right stick turns. Push a stick to take over manually.",
   "左右兼顾": "Both sides",
   "左右开弓": "Both nets",
-  "M3 · 21 自由度": "M3 · 21 DOF",
+  "Bridge · 21 自由度": "Bridge · 21 DOF",
   "Bridge 策略输入输出维度与机器人配置不匹配": "Bridge policy input/output dimensions do not match the robot configuration",
   "Bridge 全身动作跟踪": "Bridge whole-body motion tracking",
   "Bridge 速度跟踪": "Bridge velocity tracking",

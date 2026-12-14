@@ -89,7 +89,7 @@ export async function runBrowserRegression(options) {
         };
       })()`);
       check(`${profile.name}: M1 不显示皮肤入口`, m1Ui.hidden && m1Ui.cards === 0 && (profile.mobile ? m1Ui.drawerClosed : m1Ui.desktopClosed), m1Ui);
-      check(`${profile.name}: Bridge 显示为 M3`, m1Ui.labels.includes("M3"), m1Ui.labels);
+      check(`${profile.name}: 机器人列表显示 Bridge`, m1Ui.labels.includes("Bridge"), m1Ui.labels);
       const m1Base = m1Ui.materials.find((item) => item.link === "base_link");
       const m1Brand = m1Ui.materials.find((item) => item.link === "base_link" && item.brandTextures === 1);
       check(`${profile.name}: M1 石墨材质与青色标志`, m1Ui.materials.length === 0 || (m1Base?.ruled && m1Base?.ruleBase?.[0] > .13 && m1Base?.ruleBase?.[0] < .19 && m1Base?.roughness === .46 && m1Base?.metalness === .22 && m1Brand?.brandMap?.loaded), { m1Base, m1Brand });
@@ -115,18 +115,18 @@ export async function runBrowserRegression(options) {
         desktopClosed: document.querySelector('#dock').classList.contains('collapsed'),
         materials: window.__simulatorDebug?.robotAppearanceInfo?.() || [],
       }))()`);
-      check(`${profile.name}: M3 隐藏并收起皮肤`, m3Ui.hidden && m3Ui.cards === 0 && (profile.mobile ? m3Ui.drawerClosed : m3Ui.desktopClosed), m3Ui);
+      check(`${profile.name}: Bridge 隐藏并收起皮肤`, m3Ui.hidden && m3Ui.cards === 0 && (profile.mobile ? m3Ui.drawerClosed : m3Ui.desktopClosed), m3Ui);
       const m3Base = m3Ui.materials.find((item) => item.link === "base_link");
       const m3Head = m3Ui.materials.find((item) => item.link === "head_link");
       const m3LeftFoot = m3Ui.materials.find((item) => item.link === "left_ankle_roll_link");
       const m3RightFoot = m3Ui.materials.find((item) => item.link === "right_ankle_roll_link");
       const m3Brand = m3Ui.materials.find((item) => item.link === "waist_yaw_link" && item.brandTextures === 1);
-      check(`${profile.name}: M3 银灰材质与青色标志`, m3Ui.materials.length === 0 || (m3Base?.color === "e0e3e5" && m3Base?.roughness === .54 && m3Base?.metalness === .16 && m3Brand?.brandMap?.loaded), { m3Base, m3Brand });
-      check(`${profile.name}: M3 黑色面罩与双脚灯带规则`, m3Ui.materials.length === 0 || (m3Head?.ruled && m3LeftFoot?.ruled && m3RightFoot?.ruled), { m3Head, m3LeftFoot, m3RightFoot });
+      check(`${profile.name}: Bridge 银灰材质与青色标志`, m3Ui.materials.length === 0 || (m3Base?.color === "e0e3e5" && m3Base?.roughness === .54 && m3Base?.metalness === .16 && m3Brand?.brandMap?.loaded), { m3Base, m3Brand });
+      check(`${profile.name}: Bridge 黑色面罩与双脚灯带规则`, m3Ui.materials.length === 0 || (m3Head?.ruled && m3LeftFoot?.ruled && m3RightFoot?.ruled), { m3Head, m3LeftFoot, m3RightFoot });
       await capture(`${profile.name}-m3-product`);
 
       await evaluate(`(() => { const select = document.querySelector('#policy'); select.value = 'bridgeMotion'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-      await waitFor(`document.querySelector('#policy')?.value === 'bridgeMotion' && !document.querySelector('#start')?.disabled && document.querySelector('#selectionLoader')?.hidden`, `${profile.name} M3 whole-body policy`, 90000).catch(() => {});
+      await waitFor(`document.querySelector('#policy')?.value === 'bridgeMotion' && !document.querySelector('#start')?.disabled && document.querySelector('#selectionLoader')?.hidden`, `${profile.name} Bridge whole-body policy`, 90000).catch(() => {});
       await sleep(500);
       const bridgeMotion = await evaluate(`(() => ({
         policy: document.querySelector('#policy')?.value,
@@ -139,7 +139,7 @@ export async function runBrowserRegression(options) {
         motionChips: document.querySelectorAll('#motionList [data-motion]').length,
         motionHudVisible: !document.querySelector('#motionHud')?.hidden,
       }))()`);
-      check(`${profile.name}: M3 全身动作策略加载`, bridgeMotion.policy === "bridgeMotion" && bridgeMotion.startEnabled && bridgeMotion.loaderHidden && bridgeMotion.engineReady && !bridgeMotion.engineError && bridgeMotion.motionOptions === 4 && bridgeMotion.motionChips === 4 && bridgeMotion.motionHudVisible, bridgeMotion);
+      check(`${profile.name}: Bridge 全身动作策略加载`, bridgeMotion.policy === "bridgeMotion" && bridgeMotion.startEnabled && bridgeMotion.loaderHidden && bridgeMotion.engineReady && !bridgeMotion.engineError && bridgeMotion.motionOptions === 4 && bridgeMotion.motionChips === 4 && bridgeMotion.motionHudVisible, bridgeMotion);
 
       await selectRobot("origo");
       check(`${profile.name}: 返回 Roborigo 恢复入口`, await evaluate(`[...document.querySelectorAll('#panelTabs [data-lib="appearance"], #setupTabs [data-lib="appearance"]')].every((tab) => !tab.hidden && getComputedStyle(tab).display !== "none") && document.querySelectorAll('#appearanceCards [data-appearance]').length === 6`));
