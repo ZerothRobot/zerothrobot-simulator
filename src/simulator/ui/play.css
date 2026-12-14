@@ -183,29 +183,6 @@
   100% { opacity: 0; transform: translate3d(var(--dx, 0vmin), var(--dy, 30vmin), 0) rotate(var(--rot, 360deg)); }
 }
 
-/* ---------- 倒地 / 起身提示：跟在记分牌下面的一行，倒地时常驻、起身后再留 2.6 s ---------- */
-.fall-hud {
-  align-items: center;
-  border-radius: var(--radius-pill);
-  display: flex;
-  font: 500 12px/14px var(--mono);
-  gap: 8px;
-  letter-spacing: 1px;
-  padding: .42rem .7rem;
-  white-space: nowrap;
-}
-.fall-hud[hidden] { display: none; }
-.fall-hud output { color: var(--text-dim); min-width: 3.4ch; text-align: right; }
-.fall-count { color: var(--text-faint); }
-.fall-count[hidden] { display: none; }
-.fall-dot { background: var(--warm); height: 7px; width: 7px; }
-.fall-hud[data-state="down"] { border-color: var(--warm); }
-.fall-hud[data-state="down"] .fall-dot { animation: fall-blink .7s ease-in-out infinite; }
-.fall-hud[data-state="up"] { border-color: var(--ok); }
-.fall-hud[data-state="up"] .fall-dot { background: var(--ok); }
-.fall-hud[data-state="up"] output { color: var(--ok); }
-@keyframes fall-blink { 50% { opacity: .25; } }
-
 /* ---------- 声音开关：图标形态本身表达开 / 关，不用强调色 ---------- */
 #hudSound[aria-pressed="true"] {
   background: var(--panel-flat);
@@ -220,19 +197,10 @@
 @media (max-width: 979px) {
   /* 手机上图标行在 --hud-top - 25px，追踪条要让开它，落到图标行下面。 */
   .challenge-hud { top: calc(var(--hud-top, 132px) + 14px); }
-  /* 倒地提示同理：图标比速度药丸高 10px，6px 的行距会蹭到图标底边。 */
-  .fall-hud { margin-top: 8px; }
-}
-@media (max-width: 979px) and (min-height: 481px) {
-  /* 竖屏：追踪条在场时倒地提示让到它下面（横屏两者左右分开，不会撞）。 */
-  .fall-hud.under-challenge { margin-top: 56px; }
 }
 @media (max-width: 340px) {
-  /* 320 宽：全局入口保持一行，主按钮和图标都缩小间距；触控目标仍不小于 36px。 */
+  /* 320 宽：只收紧间距，触控目标维持 40px（图标缩到 36 会被 UI 审计判为过小）。 */
   .hud-tl, .hud-tr { gap: 4px; }
-  #hudIcons > .hud-icon, #hudIcons > .gh-link { height: 36px; width: 36px; }
-  #hudIcons > .hud-lang { flex-basis: 36px; }
-  .hud-tl .hud-row > #reset { min-width: 36px; }
 }
 @media (max-width: 560px) {
   .ch-card { padding: 11px 12px; }
@@ -249,5 +217,4 @@
 @media (prefers-reduced-motion: reduce) {
   .goal-banner.show { animation-duration: 1.5s; animation-timing-function: linear; }
   .confetti { display: none; }
-  .fall-hud[data-state="down"] .fall-dot { animation: none; }
 }

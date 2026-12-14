@@ -134,12 +134,12 @@ export async function runBrowserRegression(options) {
         loaderHidden: document.querySelector('#selectionLoader')?.hidden,
         engineReady: document.querySelector('#engineState')?.classList.contains('ready'),
         engineText: document.querySelector('#engineState')?.textContent,
-        errorToast: document.querySelector('#toast.error:not([hidden])')?.textContent || null,
+        engineError: document.querySelector('#engineState')?.classList.contains('error') || false,
         motionOptions: document.querySelector('#motionClip')?.options?.length || 0,
         motionChips: document.querySelectorAll('#motionList [data-motion]').length,
         motionHudVisible: !document.querySelector('#motionHud')?.hidden,
       }))()`);
-      check(`${profile.name}: M3 全身动作策略加载`, bridgeMotion.policy === "bridgeMotion" && bridgeMotion.startEnabled && bridgeMotion.loaderHidden && bridgeMotion.engineReady && !bridgeMotion.errorToast && bridgeMotion.motionOptions === 4 && bridgeMotion.motionChips === 4 && bridgeMotion.motionHudVisible, bridgeMotion);
+      check(`${profile.name}: M3 全身动作策略加载`, bridgeMotion.policy === "bridgeMotion" && bridgeMotion.startEnabled && bridgeMotion.loaderHidden && bridgeMotion.engineReady && !bridgeMotion.engineError && bridgeMotion.motionOptions === 4 && bridgeMotion.motionChips === 4 && bridgeMotion.motionHudVisible, bridgeMotion);
 
       await selectRobot("origo");
       check(`${profile.name}: 返回 Roborigo 恢复入口`, await evaluate(`[...document.querySelectorAll('#panelTabs [data-lib="appearance"], #setupTabs [data-lib="appearance"]')].every((tab) => !tab.hidden && getComputedStyle(tab).display !== "none") && document.querySelectorAll('#appearanceCards [data-appearance]').length === 6`));

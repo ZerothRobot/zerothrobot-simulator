@@ -28,7 +28,7 @@ await sleep(300);
 await evaluate(`(() => {
   const style = document.createElement('style');
   style.id = 'capture-clean-hud';
-  style.textContent = '.top-bar,#robotRail,#hero,#dock,#setupDrawer,#setupTabs,#transport,.hud,#joysticks,#toast,#osd,.onboarding{visibility:hidden!important}';
+  style.textContent = '.top-bar,#robotRail,#hero,#dock,#setupDrawer,#setupTabs,#transport,.hud,#joysticks,#osd,.onboarding{visibility:hidden!important}';
   document.head.append(style);
 })()`);
 

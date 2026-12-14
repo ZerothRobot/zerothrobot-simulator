@@ -202,9 +202,8 @@ test("倒地 / 起身：只有真正倒地与连续站直才给事件", () => {
 
 test("推倒再起身：界面挂载点与接线", () => {
   const html = read("index.html");
-  for (const id of ["fallHud", "fallHudText", "fallHudClock", "fallHudCount"]) {
-    assert.match(html, new RegExp(`id="${id}"`), id);
-  }
+  // 倒地 / 起身不再有屏幕提示条，只剩声音反馈。
+  assert.doesNotMatch(html, /id="fallHud"/);
   const main = read("src/simulator/main.js");
   assert.match(main, /function startShove/);
   assert.match(main, /function applyShove/);
@@ -214,7 +213,7 @@ test("推倒再起身：界面挂载点与接线", () => {
   assert.match(main, /sound\.stand\(\)/);
   // 推倒只对开了开关的机型生效
   assert.match(read("src/simulator/config.js"), /shove: true/);
-  assert.match(read("src/simulator/ui/play.css"), /\.fall-hud/);
+  assert.doesNotMatch(read("src/simulator/ui/play.css"), /\.fall-hud/);
   assert.match(read("src/simulator/sound.js"), /fall\(\)/);
   assert.match(read("src/simulator/sound.js"), /stand\(\)/);
 });

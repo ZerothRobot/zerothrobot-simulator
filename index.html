@@ -266,9 +266,6 @@
           <button id="speedChip" class="hud-pill speed-chip" type="button" title="仿真速度：点一下在 1× / 0.5× / 0.25× 之间切换">1×</button>
         </div>
         <div id="motionHud" class="motion-hud" hidden><span>参考动作</span><strong id="motionName"></strong><output id="motionClock">0.00 s</output><span>实体跟踪</span></div>
-        <div id="fallHud" class="fall-hud" data-state="down" hidden role="status" aria-live="polite">
-          <i class="fall-dot" aria-hidden="true"></i><span id="fallHudText">倒地</span><output id="fallHudClock">0.0 s</output><span id="fallHudCount" class="fall-count" hidden></span>
-        </div>
         <div id="lensPanel" class="lens-panel" hidden aria-label="物理透镜读数">
           <div class="lens-row"><span>支撑力 ΣFz</span><output id="lensVertical">0 N</output></div>
           <div class="lens-row"><span>最大接触力</span><output id="lensMax">0 N</output></div>
@@ -388,7 +385,6 @@
       <div id="goalBanner" class="goal-banner" aria-hidden="true" hidden><strong>进球！</strong><span id="goalBannerCount">第 1 球</span></div>
 
 
-      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     </main>
     <noscript>
       <p style="margin: 3rem; font-family: system-ui, sans-serif; line-height: 1.6">

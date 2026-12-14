@@ -143,23 +143,11 @@ const createTracker = ({ $, barId, percentId, ranges, initial }) => {
 export function createFeedback({ $ }) {
   const boot = createTracker({ $, barId: "bootProgress", percentId: "bootPercent", ranges: BOOT_RANGES, initial: "engine" });
   const selection = createTracker({ $, barId: "selectionLoaderProgress", percentId: "selectionLoaderPercent", ranges: SWITCH_RANGES, initial: "download" });
-  let noticeTimer = 0;
 
   function setStatus(text, kind = "") {
     const pill = $("engineState");
     pill.textContent = text;
     pill.className = `pill ${kind}`;
-  }
-
-  function setNotice(text, error = false) {
-    if (error) console.warn(text);
-    const toast = $("toast");
-    if (!toast) return;
-    toast.textContent = text;
-    toast.classList.toggle("error", error);
-    toast.hidden = false;
-    clearTimeout(noticeTimer);
-    noticeTimer = window.setTimeout(() => { toast.hidden = true; }, error ? 4000 : 3200);
   }
 
   // phase：engine / assets / build / policy / done，决定这条进度条当前占哪一段。
@@ -205,7 +193,6 @@ export function createFeedback({ $ }) {
 
   return {
     setStatus,
-    setNotice,
     setBootStage,
     updateBootDownload,
     showSelectionProgress,

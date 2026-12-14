@@ -143,7 +143,7 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     return changed;
   };
   applyLighting(profile.pbr !== false);
-  // 每帧把轮廓光 / 光池 / 光环与阴影窗口搬到机器人身上。
+  // 每帧把轮廓光 / 光池与阴影窗口搬到机器人身上。
   // 阴影中心不设置活动区上限；地面、网格和天穹同步延展，离开原点后画面与碰撞仍一致。
   const followLight = (position) => {
     if (!position) return;
@@ -160,7 +160,6 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     rim.position.set(position.x + RIM_OFFSET.x, position.y + RIM_OFFSET.y, RIM_OFFSET.z);
     rimTarget.updateMatrixWorld();
     pool.position.set(position.x, position.y, 0.004);
-    ring.position.set(position.x, position.y, 0.005);
     followGround(orbit.target);
     dome.position.copy(camera.position);
   };
@@ -314,12 +313,12 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   const STAGE_THEMES = {
     dark: {
       background: "#0b0c0e", floor: 0xffffff, floorRoughness: .64, floorSpecular: .1, border: 0x2c3037, axis: 0x70879a, line: 0x4c657a,
-      fogNear: 14, fogFar: 48, pool: .15, ring: .62,
+      fogNear: 14, fogFar: 48, pool: .15,
       skyTop: "#050607", skyHorizon: "#101215", skyBottom: "#07080a",
     },
     light: {
       background: "#f6f6f4", floor: 0xf6f6f3, floorRoughness: .97, floorSpecular: 0, border: 0xd8dcd6, axis: 0xb9c2ba, line: 0xc6ccc6,
-      fogNear: 14, fogFar: 48, pool: 0, ring: 0,
+      fogNear: 14, fogFar: 48, pool: 0,
       skyTop: "#f5f5f3", skyHorizon: "#f6f6f4", skyBottom: "#f4f5f2",
     },
   };
@@ -416,20 +415,6 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   pool.position.z = 0.004;
   pool.renderOrder = 1;
   scene.add(pool);
-  // 机器人脚下的定位环：一圈实线细环，跟着机器人走（恒定亮度，不呼吸）。
-  // 原来是加色混合的柔光环 + 内侧微光——柔光叠在地面上和光池一样显湿，所以改成一条不发光的细线：
-  // 它只回答"主体在哪"，不抢光。不参与光照 / 阴影（零额外逐像素成本）。
-  const RING_DIAMETER = 1.15;
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(RING_DIAMETER / 2 - .014, RING_DIAMETER / 2, 72),
-    new THREE.MeshBasicMaterial({
-      color: 0x13c7da, transparent: true, opacity: 0,
-      depthWrite: false, fog: false, toneMapped: false,
-    }),
-  );
-  ring.position.z = 0.005;
-  ring.renderOrder = 2;
-  scene.add(ring);
 
   // ---- 场地围墙：只留一圈会淡出的墙面 ----
   // 墙面只画朝里的一面（FrontSide）：相机转到场外时近处那面被背面剔除，不会挡住机器人。
@@ -494,7 +479,6 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   for (const wall of Object.values(WALLS)) wallQuad(wallBatch, wall, 0, wall.length, 0, WALL_HEIGHT, 0);
   const wallMaterial = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false });
   arena.add(new THREE.Mesh(wallBatch.build(), wallMaterial));
-  let ringBase = 0;
   // 光池：暗场地面中心一圈很淡的提亮，只负责"机器人脚下是亮的"；亮度一高就成了一块湿地板，所以压到几乎看不出。
   // 草皮本身就是被照亮的面，setPoolScale(0) 收掉光池（足球场用），其它场景保持主题值。
   let poolTheme = 0;
@@ -508,11 +492,6 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     if (next === poolScale) return;
     poolScale = next;
     applyPool();
-  };
-  // 定位环直径跟着机型身高走（约 2.4 × 身高）：origo 0.40 m → 0.96 m，M1-EDU 0.28 m → 0.67 m。
-  const setRingScale = (height) => {
-    const diameter = Math.max(.45, Math.min(1.6, (height || .4) * 2.4));
-    ring.scale.setScalar(diameter / RING_DIAMETER);
   };
   const applyFloorAppearance = () => {
     const theme = stageDark ? STAGE_THEMES.dark : STAGE_THEMES.light;
@@ -539,11 +518,6 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     dome.material.needsUpdate = true;
     poolTheme = theme.pool;
     applyPool();
-    // 定位环恒定亮度：之前每 4 s 呼吸一次（0.6~1.0 倍），用户反馈"场地光影会抖"，
-    // 任何随时间变亮变暗的东西都会被抓成抖动，所以去掉呼吸。
-    ringBase = theme.ring;
-    ring.material.opacity = ringBase;
-    ring.visible = ringBase > 0;
     applyFloorAppearance();
     floor.material.roughness = theme.floorRoughness;
     // 围墙跟着主题走：墙脚比雾色 / 地平线亮一档，远处才有一条能读出来的墙；再往上淡回天色。
@@ -618,7 +592,7 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   };
 
   return {
-    scene, camera, renderer, orbit, floor, grid, applyQuality, followLight, setShadowExtent, setStageInset, setStageTheme, setRingScale, setPoolScale,
+    scene, camera, renderer, orbit, floor, grid, applyQuality, followLight, setShadowExtent, setStageInset, setStageTheme, setPoolScale,
     // 当前档位可用的环境贴图（轻量档为 null）。机器人材质要显式挂它，
     // 否则 three r163 会用 scene.environmentIntensity 覆盖材质自己的 envMapIntensity。
     environment: () => environmentTexture,

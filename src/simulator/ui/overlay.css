@@ -2,23 +2,6 @@
    浮层：提示、引导、摇杆、启动屏、切换加载、移动端抽屉
    ========================================================================== */
 
-.toast {
-  background: linear-gradient(180deg, var(--panel-top), var(--panel-bottom)), var(--drawer-solid, #060708);
-  border-radius: var(--radius);
-  bottom: 78px;
-  color: var(--text);
-  font-size: 12px;
-  left: 50%;
-  line-height: 18px;
-  max-width: min(480px, calc(100vw - 32px));
-  padding: .7rem 1rem;
-  position: fixed;
-  transform: translateX(-50%);
-  z-index: 6;
-}
-.toast.error { background: linear-gradient(180deg, #f87171, #dc2626); border-color: #fca5a5; color: #fff; }
-.toast[hidden] { display: none; }
-
 /* ---------- 首次访问引导：任务式聚光 ---------- */
 /* 引导卡 = 官网的"青色描边提示框"：1px 青边 + 圆角 12 + 一点青色渐变。
    卡片要压住舞台上的亮色机器人：渐变下面垫一层不透明底，文字不发花。 */
@@ -97,8 +80,6 @@
   z-index: 8;
 }
 .demo-bar[hidden] { display: none; }
-/* 演示时机器人自己在走，提示条只会跟字幕抢位置：直接收掉。 */
-.demo-running .toast { display: none; }
 /* 演示时摇杆也没用了：收起来，字幕条才能落到页签上方而不是夹在两个摇杆中间。 */
 .demo-running .virtual-joystick { opacity: 0; pointer-events: none; transition: opacity var(--dur-2) var(--ease); }
 .demo-kicker { color: var(--accent); font: 500 12px/14px var(--mono); letter-spacing: 2px; white-space: nowrap; }

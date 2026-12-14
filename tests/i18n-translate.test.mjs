@@ -16,12 +16,12 @@ test("正向：带参数的句子按模板对上，参数原样搬过去", () =>
   assert.equal(translateCore("路程 12.3 m", true), "Dist 12.3 m");
   assert.equal(translateCore("任务 02 / 05", true), "Task 02 / 05");
   // 参数里夹着没翻译的中文（切换后新渲染的句子里，参数可能还是旧语言的常量）不影响其余部分。
-  assert.equal(translateCore("已切换到「平地训练场」，碰撞同步完成。", true), EN["已切换到「{0}」，碰撞同步完成。"].replace("{0}", EN["平地训练场"] ?? "平地训练场"));
+  assert.equal(translateCore("加载失败：内存不足", true), EN["加载失败：{0}"].replace("{0}", "内存不足"));
 });
 
 test("正向：参数本身是字典项时一并翻译", () => {
-  // tr("画质已固定为「{0}」。", TIER_LABELS[tier]) 渲染成「画质已固定为「完整」。」，切换后参数还是旧语言。
-  assert.equal(translateCore("画质已固定为「完整」。", true), EN["画质已固定为「{0}」。"].replace("{0}", EN["完整"]));
+  // tr("声音：{0}", tr("开")) 渲染成「声音：开」，切换后参数还是旧语言。
+  assert.equal(translateCore("声音：开", true), EN["声音：{0}"].replace("{0}", EN["开"]));
 });
 
 test("反向：译文回中文，重复的译文取先出现的那条", () => {

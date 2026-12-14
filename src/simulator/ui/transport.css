@@ -39,6 +39,21 @@
 .transport .hud-br { border-left: 1px solid var(--hair); margin-left: 4px; padding-left: 14px; }
 .lens-toggle { cursor: pointer; }
 .lens-toggle svg { flex: 0 0 auto; }
+/* 透镜是开关按钮，不是一条读数：桌面主控条里与「暂停 / 复位」同高、同圆角、同字。
+   之前它吃的是 .hud-pill 的读数样式（无底、无高、等宽大写），于是在一排按钮中间
+   变成一条 16px 的扁条。这里只改几何与字，配色仍沿用下面按下/悬停的规则。 */
+.transport .lens-toggle {
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  flex: 0 0 auto;
+  font: 500 12px/14px var(--sans);
+  gap: 6px;
+  height: 38px;
+  letter-spacing: 0;
+  padding: 0 14px;
+  text-transform: none;
+}
+.transport .lens-toggle:hover:not([aria-pressed="true"]) { background: var(--raised); color: var(--text); }
 .transport .lens-toggle[aria-pressed="true"] {
   background: var(--accent-soft);
   color: var(--accent);

@@ -228,7 +228,7 @@ let odometer = 0, odometerX = null, odometerY = null;
 
 
 const {
-  setStatus, setNotice, setBootStage, updateBootDownload,
+  setStatus, setBootStage, updateBootDownload,
   showSelectionProgress, setSelectionProgressStage, updateSelectionDownload,
   finishSelectionProgress, hideSelectionProgress,
 } = createFeedback({ $ });
@@ -327,8 +327,6 @@ const fpsGovernor = createFpsGovernor({
   onDowngrade: (next, fps) => {
     sessionFloor = next;
     applyEffectiveQuality();
-    // 画质选择器桌面端在右侧「场景」面板，窄屏收进右上角「更多」——文案要说真实位置。
-    setNotice(tr("帧率偏低（约 {0} fps），已切到「{1}」画质；可在{2}改回来。", Math.round(fps), TIER_LABELS[next], libMedia.matches ? tr("右侧「场景」面板") : tr("右上角「更多」")));
   },
 });
 
@@ -337,9 +335,6 @@ $("qualitySelect").onchange = () => {
   writePreference(QUALITY_PREFERENCE_KEY, qualityPreference);
   if (qualityPreference === "auto") sessionFloor = autoTier;
   applyEffectiveQuality();
-  setNotice(qualityPreference === "auto"
-    ? tr("画质改为自动，当前「{0}」。", TIER_LABELS[effectiveTier()])
-    : tr("画质已固定为「{0}」。", TIER_LABELS[qualityPreference]));
 };
 
 // 混合形态设备按最后一次输入重新判定；只影响自动档。
@@ -364,7 +359,6 @@ void purgeOldAssetCaches();
 view.renderer.domElement.addEventListener("webglcontextlost", (event) => {
   event.preventDefault();
   setStatus(tr("渲染上下文已丢失，请刷新页面"), "error");
-  setNotice(tr("WebGL 上下文已丢失（常因显存不足或驱动重置）。请刷新页面；若反复出现，把画质设为「轻量」。 (WebGL context lost. Reload; set quality to Light if it recurs.)"), true);
 });
 const terrainVisual = new THREE.Group();
 terrainVisual.name = "simulator-terrain";
@@ -409,7 +403,7 @@ const telemetry = createTelemetry({ $, getContext: getRuntimeContext });
 const userControls = createUserControls({
     onGamepadActivity: () => noteInputSource("gamepad"),
   $, THREE, terrainState, TERRAIN_AREA, getContext: getRuntimeContext,
-  setNotice, startSimulation, updatePointer, raycaster, view, robot, walkTargetMarker, terrainVisual,
+  startSimulation, updatePointer, raycaster, view, robot, walkTargetMarker, terrainVisual,
 });
 let robotDrag = null;
 // 拖拽 = 持续施力（参考 highlanders 的 drag to apply force），不是松手时踢一脚速度。
@@ -458,7 +452,6 @@ const shoveForceVec = { x: 0, y: 0, z: 0 };
 const shoveWrench = new Float64Array(6);
 const shoveCounter = new Float64Array(6);
 const fall = createFallTracker();
-let fallHudTimer = 0;
 
 let shoveCount = 0; // 推倒冲量触发次数（自测与标定用）
 // 实测身高（米）：模型加载后从渲染网格量出来，覆盖 config 里那个"根连杆生成高度"。
@@ -817,7 +810,6 @@ async function loadRobotOnly(robotKey, assetTask) {
   visual.nodes.forEach((node, name) => bodyNodes.set(name, node));
   measureRobotDragScale(robotKey);
   activeRobotKey = robotKey;
-  view.setRingScale?.(config.height);
   activePolicy = holdProfile(robotKey);
   policySession = null;
   simulation.action = new Float32Array(config.jointNames.length);
@@ -825,7 +817,7 @@ async function loadRobotOnly(robotKey, assetTask) {
   view.orbit.target.set(0, 0, config.target);
   setComparisonMode(false);
   $("policy").title = tr("策略正在后台加载…");
-  reset({ notify: false });
+  reset();
   cameraFollowVerticalOffset = view.orbit.target.z - rootLinkNode(bodyNodes).position.z;
   renderTerrain();
   // 着色器预热：场景此刻已是最终态（机器人 + 外观 + 地形），让驱动在后台并行编译 / 链接，
@@ -1485,7 +1477,6 @@ async function applyTerrain() {
   $("start").textContent = tr("开始");
   const definitions = terrainBoxes();
   setStatus(tr("正在同步地形碰撞…"));
-  setNotice(tr("正在同步地形碰撞…"));
   try {
     if (definitions.length > TERRAIN_SLOT_COUNT) throw new Error(tr("地形最多支持 {0} 个碰撞组件。", TERRAIN_SLOT_COUNT));
     // 碰撞拓扑属于 MuJoCo 宽相检查的一部分；只编译当前地形，
@@ -1495,12 +1486,9 @@ async function applyTerrain() {
     createMujocoModel(compileReadyXml(baseSceneXml, baseSceneMeshes), definitions.length, robotVfs, robots[activeRobotKey], activePolicy, { releaseFirst: true });
     if (["supermimic", "rlJaxMimic"].includes(activePolicy?.mode)) referenceData = new mujoco.MjData(model);
     renderTerrain();
-    reset({ notify: false });
+    reset();
     lastAppliedTerrain = JSON.parse(JSON.stringify(terrainState));
     setStatus(tr("物理引擎已就绪"), "ready");
-    // 说清"切到了哪个预设"，而不是笼统地说"已应用自定义地形"。
-  const presetLabel = document.querySelector(`[data-scene-preset="${terrainState.kind}"]`)?.textContent?.trim();
-  setNotice(tr("已切换到「{0}」，碰撞同步完成。", presetLabel || (terrainState.kind === "flat" ? tr("平地训练场") : tr("该地形"))));
     syncScenePresets();
     applied = true;
   } catch (error) {
@@ -1510,13 +1498,13 @@ async function applyTerrain() {
     try {
       createMujocoModel(compileReadyXml(baseSceneXml, baseSceneMeshes), terrainBoxes().length, robotVfs, robots[activeRobotKey], activePolicy, { releaseFirst: true });
       renderTerrain();
-      reset({ notify: false });
+      reset();
       syncScenePresets();
       setStatus(tr("物理引擎已就绪"), "ready");
-      setNotice(tr("地形切换失败：物理引擎内存不足，已回退到上一个地形。"));
+      console.warn(tr("地形切换失败：物理引擎内存不足，已回退到上一个地形。"));
     } catch {
       setStatus(tr("地形编译失败"), "error");
-      setNotice(tr("地形编译失败：请刷新页面或切换到更轻的画质档位后重试。"));
+      console.warn(tr("地形编译失败：请刷新页面或切换到更轻的画质档位后重试。"));
     }
   } finally {
     setSelectionBusy(false);
@@ -1547,8 +1535,8 @@ const rail = createRail({
   policiesForRobot,
   state: () => ({ robotKey: activeRobotKey, policyKey: activePolicyKey, policy: activePolicy, policyDt: actualPolicyDt }),
   heightOf: (key) => measuredHeights[key],
-  onSelectRobot: (key) => loadSelection(key).catch((error) => setNotice(error.message, true)),
-  onSelectPolicy: (key) => loadSelection(activeRobotKey, key).catch((error) => setNotice(error.message, true)),
+  onSelectRobot: (key) => loadSelection(key).catch((error) => console.error(error)),
+  onSelectPolicy: (key) => loadSelection(activeRobotKey, key).catch((error) => console.error(error)),
 });
 
 /**
@@ -1722,7 +1710,7 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
     $("policy").title = ""; // 加载提示用完就撤；不挂策略 note（那是训练 / 选型工程记录，悬停弹出来对体验没用）
     $("trackerViewport").setAttribute("aria-label", tr("{0} MuJoCo 策略仿真画面", robots[robotKey].name));
     $("actionValues").setAttribute("aria-label", tr("当前 {0} 维动作输出", simulation.action.length));
-    reset({ notify: false });
+    reset();
     cameraFollowVerticalOffset = view.orbit.target.z - rootLinkNode(bodyNodes).position.z;
     renderTerrain(); telemetry.drawActionChart();
     setStatus(tr("物理引擎已就绪"), "ready");
@@ -1750,9 +1738,9 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
       userControls.configureCommandControls(); userControls.recomputeCommand();
       setComparisonMode(false);
       referenceClip = null; if (referenceGhost) referenceGhost.visible = false;
-      reset({ notify: false });
+      reset();
       setStatus(tr("策略加载失败 · 已保持待机姿态"), "error");
-      setNotice(classifySimulatorError(error).hint, true);
+      console.warn(classifySimulatorError(error).hint);
       return;
     }
     setStatus(tr("加载失败：{0}", error.message || error), "error");
@@ -1850,15 +1838,12 @@ function checkGoal() {
   if (Math.abs(x) < length / 2 || Math.abs(y) > goalW / 2 || z > goalH) return;
   goalCount += 1;
   updateGoalDisplay();
-  reset({ notify: false });
-  setNotice(tr("进球！第 {0} 球，场地已复位。", goalCount), false);
+  reset();
   sound.goal();
   celebrate.goal(goalCount);
 }
 
-// notify=false 用于"开机加载 / 切地形 / 切策略 / 自动复位"这些内部调用：
-// 那时界面正在展示它们自己的提示，再弹一句"已复位"只会让人以为哪里出错了。
-function reset({ notify = true } = {}) {
+function reset() {
   userControls.clearWalkTarget();
   if (!model || !data || !activePolicy) return;
   mujoco.mj_resetData(model, data);
@@ -1866,8 +1851,6 @@ function reset({ notify = true } = {}) {
   fall.reset(); // 复位后是站着的：倒地状态与推倒冲量一起清掉
   shove.active = false;
   shove.cooldownUntil = 0; // 仿真时间被 mj_resetData 归零，冷却截止时间必须跟着清，否则复位后好一阵子都推不倒
-  const chip = $("fallHud");
-  if (chip) chip.hidden = true;
   if (["supermimic", "rlJaxMimic"].includes(activePolicy.mode) && referenceClip) {
     const frame = motionFrame(referenceClip, simulation.referenceFrame);
     data.qpos.set(frame.subarray(0, 7), 0);
@@ -1973,8 +1956,6 @@ function reset({ notify = true } = {}) {
   mujoco.mj_forward(model, data);
   snapshotPose(); // 复位后"上一步"就是当前状态，否则第一拍渲染会从复位前的位姿插值过来
   updateRobot();
-  // 重置会清掉 walkTarget / 里程 / 历史，上一条"已设定行走目标"就不成立了，必须换掉。
-  if (notify) setNotice(tr("已复位，站位、时间、里程都清零了。"), false);
   if (["supermimic", "rlJaxMimic", "bridgeMotion"].includes(activePolicy.mode)) updateReferenceScene(true);
 }
 
@@ -2146,34 +2127,10 @@ function maybeShove() {
   robotDrag.object.localToWorld(shovePoint.copy(robotDrag.local));
   const force = shoveForce({ speed: gesture.speed, lever: shovePoint.z, weight: dragState.weight });
   if (!(force > 0)) return;
-  if (startShove({ object: robotDrag.object, local: robotDrag.local, bodyId, direction: robotDrag.vector, force })) {
-    setNotice(tr("推倒！看它自己站起来。"), false);
-  }
+  startShove({ object: robotDrag.object, local: robotDrag.local, bodyId, direction: robotDrag.vector, force });
 }
 
-// ── 倒地 / 起身反馈 ───────────────────────────────────────────────────────────
-function paintFallHud(state, seconds = 0) {
-  const chip = $("fallHud");
-  if (!chip) return;
-  const text = $("fallHudText");
-  const clock = $("fallHudClock");
-  const count = $("fallHudCount");
-  chip.dataset.state = state;
-  chip.hidden = false;
-  if (state === "down") {
-    if (text) text.textContent = tr("倒地 · 等它自己站起来");
-    if (clock) clock.textContent = "0.0 s";
-    if (count) count.hidden = true;
-    return;
-  }
-  if (text) text.textContent = tr("自己站起来了");
-  if (clock) clock.textContent = `${seconds.toFixed(1)} s`;
-  const { falls } = fall.stats;
-  if (count) { count.textContent = tr("第 {0} 次", falls); count.hidden = falls < 2; }
-  window.clearTimeout(fallHudTimer);
-  fallHudTimer = window.setTimeout(() => { chip.hidden = true; }, 2600);
-}
-
+// ── 倒地 / 起身：只保留声音反馈，画面里不再弹提示条 ──────────────────────────
 /** 每个物理拍调用：竖直度掉下去算倒，连续站直才算起来，两头各给一次反馈。 */
 function trackFall() {
   if (!data) return;
@@ -2181,12 +2138,9 @@ function trackFall() {
   if (!event) return;
   if (event.type === "fell") {
     sound.fall();
-    paintFallHud("down");
     return;
   }
   sound.stand();
-  paintFallHud("up", event.seconds);
-  setNotice(tr("它自己站起来了，用时 {0} 秒。", event.seconds.toFixed(1)), false);
 }
 
 function installRobotDrag() {
@@ -2211,7 +2165,6 @@ function installRobotDrag() {
     view.orbit.enabled = false;
     ballDragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 0, 1), hit);
     canvas.setPointerCapture?.(event.pointerId);
-    setNotice(tr("拖动足球：松手即落位。"), false);
     event.preventDefault();
     event.stopPropagation();
   }, { capture: true });
@@ -2335,7 +2288,8 @@ function installRobotDrag() {
     // 手势速度从按下这一刻开始算：慢拖 = 牵着走，猛拽 = 推倒它。
     gesture.samples = [{ t: performance.now(), x: event.clientX, y: event.clientY }];
     gesture.speed = 0;
-    setNotice(dragState.shove ? tr("拖动 = 牵着走；抓着上半身猛拽一下 = 推倒它，它会自己站起来。") : tr("拖动 = 持续施力：拉得越远力越大，松手即停。"), false);
+    // 抓住机器人时不弹提示条：这条"拖动 = 施力"的说明在手机端正好压在机器人身上，
+    // 而且每次抓取都出现。拖动语义写在操作说明与引导里，画面里只保留力箭头和读数。
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
@@ -2357,7 +2311,6 @@ function installRobotDrag() {
   }, true);
   const release = (event) => {
     if (!robotDrag) return;
-    const pulled = robotDrag.pixels > 4;
     robotDrag = null;
     applyDragForce(); // robotDrag 已空：把上一拍施过力的连杆归零，暂停时也不会留残余外力
     dragState.appliedForce = 0;
@@ -2367,9 +2320,7 @@ function installRobotDrag() {
     view.orbit.enabled = true;
     if (event && canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     canvas.style.cursor = "";
-    // 桌面端复位在底部主控条，窄屏与开始按钮并列。
-    if (pulled) setNotice(dragState.shove ? tr("已停止施力。倒了它会自己站起来。") : tr("已停止施力。倒了按{0}「复位」。", libMedia.matches ? tr("底部") : tr("左上方")), false);
-    else setNotice(tr("这是推它一下，不是搬运。"), false);
+    // 松手也不弹提示：点击（没拖动）本就什么都不该发生，真拖动时力箭头已经说明了结果。
     event?.preventDefault();
     event?.stopImmediatePropagation();
   };
@@ -2409,8 +2360,7 @@ const simulationStep = async (isCurrent) => {
     if (["supermimic", "rlJaxMimic"].includes(activePolicy.mode)) {
       simulation.referenceFrame += 1;
       if (simulation.referenceFrame >= referenceClip.frames) {
-        reset({ notify: false });
-        setNotice(tr("参考动作播放完毕，已回到起点。"));
+        reset();
       }
     }
     if (activePolicy.mode === "bridgeMotion" && bridgeMotionClip) {
@@ -2421,8 +2371,7 @@ const simulationStep = async (isCurrent) => {
       simulation.referenceFrame = Math.min(simulation.referenceFrame + 1, m1TrackClip.frames - 1);
     }
     if (data.qpos[2] < -0.2) {
-      reset({ notify: false });
-      setNotice(tr("跑出场地了，已自动复位。"));
+      reset();
     }
 };
 
@@ -2433,7 +2382,6 @@ const simulationLifecycle = createSimulationLifecycle({
   step: simulationStep,
   onError: (error) => {
     setStatus(tr("运行失败：{0}", error.message), "error");
-    setNotice(error.message, true);
   },  onStateChange: (running, reason) => {
     $("start").textContent = reason === "hidden" || reason === "suspended" ? tr("继续") : running ? tr("暂停") : tr("开始");
     // 恢复运行时必须把暂停文案撤掉，否则会出现"按钮是暂停、状态写着已暂停"的自相矛盾。
@@ -2468,11 +2416,6 @@ function renderFrame(timestamp) {
     const speed = Math.hypot(data.qvel[ballAddress.dof], data.qvel[ballAddress.dof + 1], data.qvel[ballAddress.dof + 2]);
     if (speed - lastBallSpeed > 0.9) sound.kick();
     lastBallSpeed = speed;
-  }
-  // 倒地计时跟着渲染帧走：倒地时那行提示上的读数要一直跳，不能等物理拍。
-  if (fall.phase !== "up" && data) {
-    const clock = $("fallHudClock");
-    if (clock) clock.textContent = `${Math.max(0, data.time - fall.fellAt).toFixed(1)} s`;
   }
   // 姿态同步后量一次真实身高（脚底到头顶），量完刷新机型轨上的数字。
   if (pendingHeightKey && ++pendingHeightFrames >= 3) measureStandingHeight(pendingHeightKey);
@@ -2548,8 +2491,8 @@ for (const [key, config] of Object.entries(robots)) {
   $("robotModel").add(new Option(config.label ?? config.name, key));
 }
 populatePolicies(activeRobotKey, activePolicyKey);
-$("robotModel").onchange = () => loadSelection($("robotModel").value).catch((error) => setNotice(error.message, true));
-$("policy").onchange = () => loadSelection(activeRobotKey, $("policy").value).catch((error) => setNotice(error.message, true));
+$("robotModel").onchange = () => loadSelection($("robotModel").value).catch((error) => console.error(error));
+$("policy").onchange = () => loadSelection(activeRobotKey, $("policy").value).catch((error) => console.error(error));
 $("motionClip").onchange = () => applyMotionClip();
 async function applyMotionClip() {
   const trackingMode = activePolicy?.mode;
@@ -2571,10 +2514,10 @@ async function applyMotionClip() {
       if (!referenceClip) throw new Error(tr("未找到所选 SuperMimic 动作轨迹"));
     }
     syncMotionChips();
-    reset({ notify: false });
+    reset();
     resume = wasRunning;
   } catch (error) {
-    setNotice(error.message || String(error), true);
+    console.error(error);
   } finally {
     setSelectionBusy(false);
   }
@@ -2587,7 +2530,7 @@ async function requestSimulatorFullscreen() {
   try {
     await document.documentElement.requestFullscreen({ navigationUI: "hide" });
   } catch {
-    setNotice(tr("这个浏览器没给全屏权限，页面里照常能用。"), true);
+    // 浏览器不给全屏权限就保持普通页面，不打断。
   }
 }
 
@@ -2856,7 +2799,7 @@ for (const button of presetButtons) {
       // 应用失败时回到旧预设，避免高亮与实际场景不一致。
       terrainState.kind = previousKind;
       syncScenePresets();
-      setNotice(error.message || String(error), true);
+      console.error(error);
     }
   };
 }
@@ -2948,8 +2891,6 @@ $("hudLens").onclick = () => {
   const on = lens.setEnabled(!lens.isEnabled());
   $("hudLens").setAttribute("aria-pressed", String(on));
   $("lensPanel").hidden = !on;
-  if (!on) setNotice(tr("物理透镜已关闭。"));
-  else setNotice(tr("物理透镜：高亮箭头是接触力，点是质心，虚线指向地面。"));
 };
 // 顶部主题开关：场景、HUD 与物理透镜共用同一状态，选择会跨刷新保留。
 const THEME_PREFERENCE_KEY = "zeroth-sim-theme";
@@ -2999,7 +2940,6 @@ function applySimSpeed(speed) {
 speedChip?.addEventListener("click", () => {
   const next = SIM_SPEEDS[(SIM_SPEEDS.indexOf(simSpeed) + 1) % SIM_SPEEDS.length];
   applySimSpeed(next);
-  setNotice(next < 1 ? tr("慢放 {0}×：物理按 {1} 倍速推进。", next, next) : tr("已回到正常速度。"));
 });
 applySimSpeed(1);
 
@@ -3054,7 +2994,7 @@ if (new URLSearchParams(location.search).get("hud") === "0") {
 
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
-  if (userControls.walkTarget) { userControls.clearWalkTarget(); userControls.recomputeCommand(); setNotice(tr("目标已取消。"), false); }
+  if (userControls.walkTarget) { userControls.clearWalkTarget(); userControls.recomputeCommand(); }
   if (!libMedia.matches && activeLib !== null) { activeLib = null; renderDrawer(); syncSetupTabs(); }
 });
 userControls.install();
@@ -3487,16 +3427,10 @@ initializeMujoco()
   })
   .catch((error) => {
     policyReadyResolve?.();
-    setNotice(error.message || String(error), true);
     showFatalError(error);
   });
 
 simulationLifecycle.installVisibilityHandler();
-
-// 引导走完后给一次"以后去哪儿找"的提示；跳过时不打扰。
-document.addEventListener("onboarding:finish", () => {
-  setNotice(tr("五步都做完了。想再看一遍，点{0}。", libMedia.matches ? tr("顶栏的「操作说明」") : tr("右上角「更多」里的「说明」")));
-});
 
 // 全屏图标：进入 / 退出各一套内联 SVG（与 HUD 其它图标同一套描边风格；像素体里没有 ⤡）。
 const FULLSCREEN_ENTER_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>';

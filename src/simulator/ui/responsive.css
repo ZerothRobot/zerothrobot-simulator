@@ -83,7 +83,9 @@
     padding: 0 14px;
   }
   #hudIcons > .hud-lang { flex: 0 0 40px; }
-  .hud-tl .hud-row > #reset { height: 40px; min-height: 40px; min-width: 44px; }
+  /* 复位在窄屏只剩图标：收成和右上图标行一样的 40×40 正圆，
+     不再是被 min-width 撑成 44×40 的椭圆胶囊。 */
+  .hud-tl .hud-row > #reset { height: 40px; min-height: 40px; min-width: 40px; padding: 0; width: 40px; }
   .hud-bl, .hud-br { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 10px); }
   .hud-bl { left: max(10px, env(safe-area-inset-left)); }
   .hud-br { right: max(10px, env(safe-area-inset-right)); }
@@ -98,8 +100,6 @@
   }
 
   .osd { bottom: calc(var(--tabs-h) + 10px); left: 50%; transform: translateX(-50%); }
-  /* 提示条别压在摇杆上：站到摇杆顶边之上。 */
-  .toast { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 20px); }
   .onboarding { left: auto; right: max(12px, env(safe-area-inset-right)); top: calc(var(--hud-top) - 25px); }
   /* 摇杆必须站在底部页签上面：--tabs-h 是页签实测高度（含安全区）。 */
   .virtual-joystick {
@@ -147,12 +147,6 @@
   #scene.onboarding-open .hud-tl .hud-row { display: none; }
   /* 对比视图（动作跟踪）原来从 76px 起，窄屏顶栏更高会被压掉一截：跟到图标行下面。 */
   #scene.comparison-active .comparison-views { inset: calc(var(--hud-top, 132px) + 19px) 0 0; }
-}
-
-/* 竖屏手机：提示条再往上抬一截。摇杆顶边之上还站着「输入 / 视角」药丸，
-   只抬到摇杆顶边会正好压在药丸身上。横屏舞台太矮，保持原位。 */
-@media (max-width: 979px) and (min-height: 481px) {
-  .toast { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 62px); }
 }
 
 @media (max-width: 890px) {

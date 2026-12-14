@@ -80,8 +80,8 @@ button.primary:hover:not(:disabled),
 }
 
 /* 面板通用配方：近黑底 + 发丝边，不做内高光与外发光 */
-.dock, .transport, .onboarding, .lens-panel, .motion-hud, .fall-hud,
-.selection-loader-card, .toast, .hud-pill, .virtual-joystick, .cmd-panel, .monitor-panel {
+.dock, .transport, .onboarding, .lens-panel, .motion-hud,
+.selection-loader-card, .hud-pill, .virtual-joystick, .cmd-panel, .monitor-panel {
   background: linear-gradient(180deg, var(--panel-top), var(--panel-bottom));
   border: 1px solid var(--hair);
   box-shadow: var(--shadow-panel);
