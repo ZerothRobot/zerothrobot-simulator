@@ -80,7 +80,7 @@ button.primary:hover:not(:disabled),
 }
 
 /* 面板通用配方：近黑底 + 发丝边，不做内高光与外发光 */
-.dock, .transport, .onboarding, .lens-panel, .motion-hud,
+.dock, .transport, .onboarding, .lens-panel, .motion-list,
 .selection-loader-card, .hud-pill, .virtual-joystick, .cmd-panel, .monitor-panel {
   background: linear-gradient(180deg, var(--panel-top), var(--panel-bottom));
   border: 1px solid var(--hair);
@@ -88,14 +88,14 @@ button.primary:hover:not(:disabled),
 }
 
 /* 眉标：青色等宽、大写，前面一条短横线 —— 官网每个区块的"仪器标签" */
-.kicker, .rail-kicker, .hero-kicker, .panel-kicker, .boot-mark,
+.kicker, .panel-kicker, .boot-mark,
 .play-head, .demo-kicker, .guide-step, .ch-kicker {
   color: var(--accent);
   font: 500 12px/14px var(--mono);
   letter-spacing: 2px;
   text-transform: uppercase;
 }
-.kicker::before, .rail-kicker::before, .hero-kicker::before, .panel-kicker::before, .boot-mark::before,
+.kicker::before, .panel-kicker::before, .boot-mark::before,
 .play-head::before, .demo-kicker::before, .guide-step::before, .ch-kicker::before {
   align-self: center;
   background: currentColor;
@@ -109,7 +109,7 @@ button.primary:hover:not(:disabled),
 }
 
 /* 等宽读数：数字等宽，避免跳字时抖动 */
-.clock, .osd, .lens-row output, .body-vel output, .command-settings output,
+.clock, .lens-row output, .body-vel output, .command-settings output,
 .twist-item output, .action-values, .dev-row, .telemetry-summary, .task-stats dd {
   font-variant-numeric: tabular-nums;
 }

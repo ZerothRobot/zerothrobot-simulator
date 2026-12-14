@@ -289,6 +289,13 @@ export const PBR_ROLES = {
 export const PBR_DEFAULT = { roughness: .48, metalness: .16 };
 export const pbrFor = (role) => PBR_ROLES[role] || PBR_DEFAULT;
 
+// 在色调映射之前为机身补光，按分区着色后的底色计算，保留材质间的明暗差异。
+export function applyRobotLighting(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>",
+    `outgoingLight += 0.32 * totalDiffuse + 0.12 * diffuseColor.rgb;
+    #include <opaque_fragment>`);
+}
+
 export function ruleMaterial(data, reuse = null, role = null) {
   const caps = {
     blocks: capFor(data.blocks.length),
@@ -318,6 +325,7 @@ export function ruleMaterial(data, reuse = null, role = null) {
   material.userData.uniforms = uniforms;
   material.customProgramCacheKey = () => key;
   material.onBeforeCompile = (shader) => {
+    applyRobotLighting(shader);
     Object.assign(shader.uniforms, material.userData.uniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${VERTEX_DECLARATION}`)

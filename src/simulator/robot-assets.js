@@ -22,7 +22,7 @@ import { stripVisualMeshes } from "./physics-xml.js";
 import { robots } from "./config.js";
 import appearanceManifest from "./appearances.json";
 import { PartPaint, shaderUniforms } from "./appearance-paint.js";
-import { PBR_ROLES, pbrFor, ruleMaterial } from "./appearance-rules.js";
+import { PBR_ROLES, applyRobotLighting, pbrFor, ruleMaterial } from "./appearance-rules.js";
 import { getLang, tr } from "./i18n.js";
 
 const robotCache = new Map();
@@ -186,6 +186,7 @@ export function applyAppearance(group, key, options = {}) {
     if (!node.isMesh) return;
     const role = pbrFor(node.userData.pbr);
     const material = node.material;
+    if (!material.userData.ruleKey) material.onBeforeCompile = applyRobotLighting;
     // 金属度以工艺为准，零件档位只做相对修正（金属件记 1，白/灰/黑件按比例收一点）。
     const roleMetal = Math.min(1, Math.max(.25, role.metalness / PBR_ROLES.metal.metalness));
     // 没有环境贴图（轻量档）时金属没有反射来源，直接给高金属度会把机身渲染成一坨黑——

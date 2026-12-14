@@ -8,9 +8,9 @@
    ========================================================================== */
 
 @media (max-width: 979px) {
-  /* 桌面那套（机型轨 / hero / 任务卡 / 右侧面板 / 主控条）全部收起；
+  /* 桌面那套（机型轨 / 任务卡 / 右侧面板 / 主控条）全部收起；
      主按钮与状态簇也搬走了（chrome.js），这里只是把它们腾空。 */
-  .robot-rail, .hero, .transport, .dock,
+  .robot-rail, .transport, .dock,
   .top-main-actions, .top-status .clock, .top-status .quality-control,
   .brand-text, .reset-label { display: none; }
 
@@ -86,11 +86,10 @@
   /* 复位在窄屏只剩图标：收成和右上图标行一样的 40×40 正圆，
      不再是被 min-width 撑成 44×40 的椭圆胶囊。 */
   .hud-tl .hud-row > #reset { height: 40px; min-height: 40px; min-width: 40px; padding: 0; width: 40px; }
-  .hud-bl, .hud-br { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 10px); }
-  .hud-bl { left: max(10px, env(safe-area-inset-left)); }
+  .hud-br { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 10px); }
   .hud-br { right: max(10px, env(safe-area-inset-right)); }
   /* 视角下拉并进药丸里：药丸自己当外框，下拉只留原生箭头，整条 40px 都是可点区域。 */
-  .hud-bl select, .hud-br select {
+  .hud-br select {
     background: transparent;
     border: 0;
     border-radius: 0;
@@ -99,7 +98,6 @@
     padding: 0 1.5rem 0 .1rem;
   }
 
-  .osd { bottom: calc(var(--tabs-h) + 10px); left: 50%; transform: translateX(-50%); }
   .onboarding { left: auto; right: max(12px, env(safe-area-inset-right)); top: calc(var(--hud-top) - 25px); }
   /* 摇杆必须站在底部页签上面：--tabs-h 是页签实测高度（含安全区）。 */
   .virtual-joystick {
@@ -132,23 +130,20 @@
   .joystick-right { right: max(10px, env(safe-area-inset-right)); }
   .scene-quality { display: none; }
 
-  /* 抽屉打开时「输入 / 视角」药丸与摇杆都让位：抽屉底边正好压在它们身上，
+  /* 抽屉打开时收起物理透镜按钮和摇杆：抽屉底边正好压在它们身上，
      而抽屉里的参数改完就能在舞台上看到效果，不需要摇杆。
      顶部的开始 / 进球 / 速度与右上图标必须留着：抽屉只占下半屏，
      调参数时照样要能暂停、要看比分（横屏抽屉贴右侧时图标行会被盖住，另行收起）。 */
-  #scene.drawer-open .hud-bl, #scene.drawer-open .hud-br,
+  #scene.drawer-open .hud-br,
   #scene.drawer-open .virtual-joystick { display: none; }
   /* 引导卡在窄屏是通栏的，和右上图标行抢同一条带：引导期间收起图标与药丸（五个任务都用不到）。 */
   #scene.onboarding-open #hudIcons { display: none; }
-  #scene.onboarding-open .hud-bl, #scene.onboarding-open .hud-br { display: none; }
+  #scene.onboarding-open .hud-br { display: none; }
   #scene.onboarding-open .hud-tl .hud-row { display: none; }
   /* 对比视图（动作跟踪）原来从 76px 起，窄屏顶栏更高会被压掉一截：跟到图标行下面。 */
   #scene.comparison-active .comparison-views { inset: calc(var(--hud-top, 132px) + 19px) 0 0; }
 }
 
-@media (max-width: 979px) {
-  .osd { display: none !important; }
-}
 
 /* ---------- 「更多」菜单：低频操作的收纳箱 ---------- */
 @media (max-width: 979px) {
@@ -448,23 +443,18 @@
   .top-selectors select { padding: 0 1.25rem 0 .4rem; }
 }
 
-/* 568px 横屏的右侧抽屉不足 240px：三列速度卡会挤压单位与数值。
-   改为三行“标签 / 读数”，保留完整单位，不缩小字体或隐藏信息。 */
-@media (max-width: 640px) and (max-height: 480px) {
-  .setup-drawer .body-vel { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .setup-drawer .body-vel div { align-items: center; display: flex; justify-content: space-between; padding: 6px 8px; }
-  .setup-drawer .body-vel span, .setup-drawer .body-vel output { white-space: nowrap; }
-}
-
 /* ---------- 桌面端：三段式悬浮布局 ---------- */
 @media (min-width: 980px) {
   .setup-tabs, .setup-drawer, .more-button, .more-menu,
   .top-selectors, .top-main-actions, .sheet-head { display: none; }
 }
 
-/* 小桌面：右侧长面板不能和居中主控条抢同一条底边；内容仍在面板内滚动。 */
-@media (min-width: 980px) and (max-width: 1350px) {
-  .dock { max-height: calc(100vh - 128px); max-height: calc(100dvh - 128px); }
+/* 紧凑工具栏与移动端共用帮助图标。 */
+@media (min-width: 980px) and (max-width: 1400px) {
+  html[lang="en"] .top-manual { --help-width: 32px; --help-icon: block; --help-text: none; --help-padding: 0; }
+}
+@media (min-width: 980px) and (max-width: 1279px) {
+  .top-manual { --help-width: 32px; --help-icon: block; --help-text: none; --help-padding: 0; }
 }
 
 @media (min-width: 980px) and (max-width: 1279px) {
@@ -472,31 +462,16 @@
   .task-stats, .task-model { display: none; }
   .dock { width: 304px; }
 
-  .top-manual { font-size: 0; gap: 0; padding: 0; width: 32px; }
-  .top-manual::before { content: "?"; font-size: 12px; }
-  /* 主控条居中，OSD 收窄留出间隙 */
-  .osd { font-size: 12px; letter-spacing: 1px; }
-  .osd span { padding: 0 9px; }
   .transport { gap: 3px; padding: 5px; }
   .transport .hud-pill { padding: 0 7px; }
   .transport .hud-br { margin-left: 2px; padding-left: 10px; }
   .transport > #start { min-width: 68px; padding: 0 14px; }
   .transport .reset-action { padding: 0 10px; }
-  /* 触屏平板：摇杆与 OSD / hero 抢左下角。摇杆收紧，OSD 让位（遥测在「遥测」页签里），
-     hero 抬到摇杆上方。 */
   .virtual-joystick { bottom: max(16px, env(safe-area-inset-bottom)); gap: 6px; min-width: 0; padding: 8px 10px; width: 152px; }
   .joystick-base { height: 92px; width: 92px; }
   .joystick-knob { height: 34px; width: 34px; }
   .joystick-left { left: max(16px, env(safe-area-inset-left)); }
   .joystick-right { right: max(16px, env(safe-area-inset-right)); }
-}
-
-/* 触屏设备（摇杆出现）上，左下角原本是 OSD + hero 的位置：OSD 让位，hero 抬到摇杆上方。 */
-@media (min-width: 980px) {
-  body[data-touch="true"] .osd { display: none; }
-  body[data-touch="true"] .stage-rail { bottom: calc(var(--joy-h, 0px) + 40px); }
-  body[data-touch="true"] .hero-kicker { display: none; }
-  body[data-touch="true"] .hero-name { font-size: 28px; }
 }
 
 /* 桌面宽度的触屏机（翻转本 / 二合一 / 带触屏的显示器）：鼠标用户 34px 的图标够用，
@@ -514,7 +489,6 @@
   body[data-touch="true"] .dock .show-chip { min-height: 40px; }
   body[data-touch="true"] .dock input[type="range"] { height: 40px; }
   body[data-touch="true"] .hud-pill { min-height: 40px; }
-  body[data-touch="true"] .transport .hud-bl select,
   body[data-touch="true"] .transport .hud-br select { min-height: 40px; }
   body[data-touch="true"] .transport > #start,
   body[data-touch="true"] .transport .reset-action { min-height: 40px; }
@@ -537,8 +511,20 @@
 }
 @media (min-width: 980px) {
   .virtual-joystick { width: 168px; }
-  .osd { background: var(--panel-bottom); border-radius: var(--radius-pill); padding: 6px 12px; }
-  .osd span { color: var(--text-dim); }
+}
+@media (min-width: 980px) and (max-width: 1050px) {
+  html[lang="en"] .transport .policy-switch button { padding-inline: 5px; font-size: 12px; }
+  html[lang="en"] .transport .lens-toggle { padding-inline: 4px; }
+  .virtual-joystick { width: 152px; }
+}
+@media (min-width: 980px) and (max-height: 540px) {
+  .dock { top: 80px; }
+  .dock .panel-body, .dock .panel-tabs {
+    max-height: calc(100dvh - 80px - max(96px, var(--joy-h, 0px) + 24px));
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .dock .panel-tabs button { flex-basis: 40px; height: 40px; gap: 1px; }
 }
 @media (max-width: 480px) {
   #topSelectors:has(#motionClip:not([hidden])) { display: grid; grid-template-columns: 1fr 1fr; }
@@ -551,18 +537,11 @@
 }
 @media (max-height: 360px) and (max-width: 979px) {
   .joystick-base { width: 68px; height: 68px; }
-  .hud-bl, .hud-br { bottom: calc(var(--tabs-h) + var(--joy-h) + 10px); }
+  .hud-br { bottom: calc(var(--tabs-h) + var(--joy-h) + 10px); }
 }
 
 /* 全身动作策略不接收速度指令。 */
 #scene.comparison-active .virtual-joystick { display: none; }
-@media (min-width: 980px) {
-  #scene.comparison-active .stage-rail { bottom: 86px; }
-}
 @media (max-width: 979px) {
-  #scene.comparison-active .hud-bl, #scene.comparison-active .hud-br { bottom: calc(var(--tabs-h) + 10px); }
-  #scene.comparison-active .motion-hud { max-width: 100%; flex-wrap: wrap; gap: 4px 8px; }
-}
-@media (max-width: 979px) and (max-height: 480px) {
-  #scene.comparison-active .motion-hud span { display: none; }
+  #scene.comparison-active .hud-br { bottom: calc(var(--tabs-h) + 10px); }
 }

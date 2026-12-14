@@ -90,8 +90,9 @@
   flex: 1 1 auto;
   width: auto;
   min-width: 0;
-  max-height: calc(100vh - 128px);
-  max-height: calc(100dvh - 128px);
+  /* 顶部偏移 104px，底部为主控条和右摇杆保留空间。 */
+  max-height: calc(100vh - 200px);
+  max-height: calc(100dvh - 104px - max(96px, var(--joy-h, 0px) + 32px));
   margin-right: 8px;
   padding: 14px;
   overflow-x: hidden;
@@ -220,19 +221,7 @@
 .lib-body .monitor-panel[hidden] { display: none; }
 .lib .panel-heading, .lib .panel-copy, .lib .speed-note { display: none; }
 
-.controller-status {
-  align-items: center;
-  display: flex;
-  justify-content: space-between;
-  padding: .5rem .65rem;
-  background: var(--raised);
-  border: 1px solid var(--hair);
-  border-radius: var(--radius-sm);
-  color: var(--text-faint);
-  font: 500 11px/16px var(--mono);
-  letter-spacing: 0;
-}
-.controller-status output { color: var(--accent); font-weight: 700; }
+
 .command-settings { display: grid; gap: 12px; min-width: 0; }
 .command-settings label {
   align-items: center;
@@ -247,10 +236,10 @@
 .command-settings input { width: 100%; min-width: 0; accent-color: var(--accent); }
 .command-settings output { color: var(--text); font: 400 11px/14px var(--mono); text-align: right; white-space: nowrap; }
 
-.body-vel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; min-width: 0; }
-.body-vel > div { min-width: 0; padding: 7px 5px; background: var(--raised); border: 1px solid var(--hair); border-radius: 7px; text-align: center; }
-.body-vel span { display: block; overflow: hidden; color: var(--text-faint); font: 500 10px/14px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
-.body-vel output { display: block; margin-top: 4px; color: var(--text); font: 500 11px/16px var(--mono); white-space: nowrap; }
+.body-vel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.body-vel > div { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; padding: 6px 8px; background: var(--raised); border: 1px solid var(--hair); border-radius: 7px; text-align: center; }
+.body-vel span { color: var(--text-faint); font: 500 11px/14px var(--mono); }
+.body-vel output { color: var(--text); font: 500 11px/16px var(--mono); white-space: nowrap; }
 
 .telemetry-summary { display: flex; flex-wrap: wrap; gap: 8px; color: var(--text-faint); font: 400 11px/16px var(--mono); }
 .telemetry-summary output { color: var(--text); }
@@ -272,7 +261,7 @@
 .dev-row { align-items: baseline; display: flex; flex-wrap: wrap; gap: 2px 6px; color: var(--text-faint); font: 400 11px/14px var(--mono); }
 .dev-row output { color: var(--text); }
 .twist-legend { display: grid; gap: 4px; }
-.twist-item { align-items: center; display: grid; grid-template-columns: 8px 28px minmax(0, 1fr); gap: 8px; font: 400 11px/16px var(--mono); }
+.twist-item { align-items: center; display: grid; grid-template-columns: 8px max-content minmax(0, 1fr); gap: 8px; font: 400 11px/16px var(--mono); }
 .twist-item i { display: block; width: 8px; height: 8px; border-radius: 50%; }
 .twist-item .tw { color: var(--text-faint); }
 .twist-item output { color: var(--text); text-align: right; }
@@ -283,7 +272,7 @@
 }
 
 @media (max-height: 760px) {
-  .dock .panel-body { max-height: calc(100vh - 120px); max-height: calc(100dvh - 120px); padding: 12px; }
+  .dock .panel-body { padding: 12px; }
   .dock .panel-tabs button { flex-basis: 46px; height: 46px; }
   .dock .panel-tabs .panel-toggle { flex-basis: 30px; height: 30px; }
   #appearanceCards .swatch { height: 70px; }

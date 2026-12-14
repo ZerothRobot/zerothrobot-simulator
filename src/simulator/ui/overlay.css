@@ -18,9 +18,6 @@
   width: 100%;
   z-index: 8;
 }
-/* 引导期间收起左下 hero：卡片要占左列，策略 / 动作胶囊这五步都用不到；
-   矮窗口下更不能被卡片压住（实测 1280x620 卡片会把整块 hero 盖掉）。 */
-#scene.onboarding-open .hero { visibility: hidden; }
 .onboarding[hidden] { display: none; }
 .guide-heading, .guide-footer, .guide-footer > div { align-items: center; display: flex; justify-content: space-between; }
 .guide-step { color: var(--accent); font: 500 12px/14px var(--mono); letter-spacing: 2px; text-transform: uppercase; transition: color var(--dur-2) var(--ease); }

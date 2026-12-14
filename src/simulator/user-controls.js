@@ -55,13 +55,6 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
       const unit = index === 2 ? "rad/s" : "m/s";
       $(id).textContent = `${controllerState.commandSpeed[index].toFixed(2)} ${unit}`;
     });
-    const keyboardActive = controllerState.keyboardKeys.size > 0;
-    const joystickActive = Math.abs(controllerState.joystick.left.x) > .001 || Math.abs(controllerState.joystick.left.y) > .001 || Math.abs(controllerState.joystick.right.x) > .001;
-    $("controlSource").textContent = keyboardActive
-      ? tr("键盘 · 满幅")
-      : gamepadConnected
-        ? `${gamepadLabel || tr("手柄")} · ${gamepadActing ? tr("摇杆中") : tr("已连接")}`
-        : joystickActive ? tr("虚拟摇杆 · 线性") : tr("待命");
     syncJoystickVisuals();
     $("leftJoystickValue").textContent = `vx ${vx.toFixed(2)} · vy ${vy.toFixed(2)}`;
     $("rightJoystickValue").textContent = `ω ${yaw.toFixed(2)}`;
@@ -151,7 +144,7 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
     controllerState.joystick.right.x = readStick(pad, layout.rightX, layout.deadZone);
     gamepadLabel = describeGamepad(pad);
     // 手柄是否正在给输入：摇杆出死区或任意键按下。只在状态翻转时上报，
-    // 避免每帧都去重算画质档；上报后 OSD 的「输入」才会切换成「手柄」。
+    // 避免每帧重复计算设备能力与画质。
     const acting = Math.abs(controllerState.joystick.left.x) > .02
       || Math.abs(controllerState.joystick.left.y) > .02
       || Math.abs(controllerState.joystick.right.x) > .02
@@ -246,7 +239,7 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
     // 先判策略：动作跟踪模式下没有速度指令，限幅滑块也是禁用态，
     // 这时再报"把限幅调大"就是让人去做一件做不到的事。
     if (!canUsePointNavigation()) {
-      console.warn(tr("当前是「全身动作跟踪」，不接受点击导航。先在顶部换成「速度跟踪」。{0}", tail()));
+      console.warn("Point navigation requires velocity tracking.");
       return;
     }
     // vx 限幅为 0 时前进指令恒为 0，设了目标也只会原地转圈，直接说清楚。

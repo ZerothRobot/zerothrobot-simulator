@@ -77,3 +77,16 @@ test("跟随状态为空时重新对齐，不会从旧位置滑过来", () => {
   assert.deepEqual({ x: state.camera.position.x, y: state.camera.position.y }, { x: 4, y: -6 });
   assert.ok(Math.abs(state.camera.position.z - 0.9) < 1e-12);
 });
+
+test("相机忽略亚毫米摆动并跟随累计位移", () => {
+  const { camera, orbit } = cameraState();
+  const follow = { now: 0, tau: .2 };
+  for (let step = 0; step < 5; step++) {
+    follow.now = step * 16;
+    followRobot(camera, orbit, { x: step * .0002, y: 0, z: .4 }, 0, follow);
+    assert.equal(camera.position.x, 1);
+  }
+  follow.now = 80;
+  followRobot(camera, orbit, { x: .0012, y: 0, z: .4 }, 0, follow);
+  assert.ok(camera.position.x > 1 && camera.position.x < 1.0001);
+});

@@ -9,7 +9,6 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
-import { TERRAIN_AREA } from "./config.js";
 import { QUALITY_PROFILES, renderPixelRatio } from "./quality.js";
 
 export function createScene(mount, profile = QUALITY_PROFILES.full) {
@@ -112,20 +111,15 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   scene.add(rim, rimTarget);
   rim.target = rimTarget;
   const RIM_OFFSET = new THREE.Vector3(-2.4, 3.2, 1.2);
-  // 布光随「档位 × 主题」定：暗场里机器人是唯一被照亮的主体，强度按机身定；
-  // 浅场的地面 / 天穹本身就很亮，同一套强度会把浅色地面推到纯白（过曝、标线糊掉），
-  // 所以浅场整体降一档强度 + 曝光，机器人也跟着收一点高光。
-  // 地面是被照得最满的面：主光要占到地面照度的六成以上，影子才"落得住"。
-  // 之前半球 1.05 + 轮廓光 2.3（不投影）+ 环境 0.5 把主光挤到三成，影子淡到肉眼看不出来。
-  // flat（轻量档）没有阴影、没有轮廓光和环境贴图，配比保持原样，不跟着改。
+  // 各画质档按主题控制曝光，保留主光与环境光的比例及机身材质的局部补光。
   const LIGHTING = {
     dark: {
-      pbr: { hemisphere: .35, key: 2.6, rim: 1.2, env: .3, exposure: 1 },
-      flat: { hemisphere: 2.2, key: 2.4, rim: 0, env: 0, exposure: 1 },
+      pbr: { hemisphere: .35, key: 2.6, rim: 1.2, env: .3, exposure: .86 },
+      flat: { hemisphere: 2.2, key: 2.4, rim: 0, env: 0, exposure: .86 },
     },
     light: {
-      pbr: { hemisphere: .5, key: 2.0, rim: .8, env: .26, exposure: .94 },
-      flat: { hemisphere: 1.45, key: 1.65, rim: 0, env: 0, exposure: .94 },
+      pbr: { hemisphere: .5, key: 2.0, rim: .8, env: .26, exposure: .80 },
+      flat: { hemisphere: 1.45, key: 1.65, rim: 0, env: 0, exposure: .80 },
     },
   };
   let lightingPbr = null;
@@ -170,9 +164,6 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   // 纹理和网格按世界坐标吸附，移动窗口时不会出现纹理滑动或网格跳变。
   const floorWidth = 160;
   const floorDepth = 160;
-  // 场地推荐范围（内圈）：起点/障碍布局都在这个范围内。
-  const playWidth = TERRAIN_AREA.x * 2;
-  const playDepth = TERRAIN_AREA.y * 2;
   // 地面细节：一张 512 的程序化贴图，同时当颜色乘子（map）和粗糙度图（roughnessMap 走 G 通道）。
   // 大尺度斑驳 + 细颗粒 + 每 2 m 一道极淡的板缝，让"一块纯色板"变成有质感的台面；
   // 暗场粗糙度压低后，灯条、屏幕和光池会在地面上拖出高光。零资产：只有一次 512² 的像素循环。
@@ -207,7 +198,8 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
       for (let x = 0; x < size; x += 1) {
         const big = valueNoise(x / 72, y / 72) * .6 + valueNoise(x / 19, y / 19) * .4;
         const grain = lattice(x, y) - .5;
-        const seam = (x < 2 || y < 2) ? -.035 : 0;
+        // 2 m 网格随地面贴图过滤，接缝两侧各占一个纹素。
+        const seam = (x === 0 || y === 0 || x === size - 1 || y === size - 1) ? -.32 : 0;
         // 斑驳与颗粒都收到"看不出但能感觉到"的程度：幅度一大，哑光地面就显脏、显油。
         const byte = Math.max(0, Math.min(255, Math.round((.97 + (big - .5) * .025 + grain * .012 + seam) * 255)));
         const i = (y * size + x) * 4;
@@ -244,7 +236,7 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     ctx.strokeStyle = "rgba(157, 194, 216, .28)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    for (const position of [1, half, size - 1]) {
+    for (const position of [0, half, size]) {
       ctx.moveTo(position, 0); ctx.lineTo(position, size);
       ctx.moveTo(0, position); ctx.lineTo(size, position);
     }
@@ -261,51 +253,11 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     new THREE.PlaneGeometry(floorWidth, floorDepth),
     // 浅色保持哑光，避免掠射高光把近白地面洗得过曝；暗色由 setStageTheme 单独给少量高光，
     // 配合较高的粗糙度只保留宽而弱的地面光泽，不做镜面反射，也不改变机器人材质。
-    new THREE.MeshPhysicalMaterial({ color: 0xd7ded2, roughness: 0.94, map: floorDetail, specularIntensity: 0, emissive: 0xffffff, emissiveIntensity: 0 }),
+    new THREE.MeshPhysicalMaterial({ color: 0xd7ded2, roughness: 0.94, map: floorDetail, specularIntensity: 0 }),
   );
   floor.receiveShadow = true;
   floor.position.z = -0.002;
   scene.add(floor);
-
-  // 内圈线：只是"推荐活动范围"的视觉参考（障碍和起点都在圈内），
-  // 走到线外也不会掉——外面这 1 m 同样是真实地面。
-  const borderPoints = [
-    new THREE.Vector3(-playWidth / 2, -playDepth / 2, 0.0015),
-    new THREE.Vector3(playWidth / 2, -playDepth / 2, 0.0015),
-    new THREE.Vector3(playWidth / 2, playDepth / 2, 0.0015),
-    new THREE.Vector3(-playWidth / 2, playDepth / 2, 0.0015),
-  ];
-  const border = new THREE.LineLoop(
-    new THREE.BufferGeometry().setFromPoints(borderPoints),
-    new THREE.LineBasicMaterial({ color: 0xa9b4ab }),
-  );
-  scene.add(border);
-
-  // 网格只做"距离感"的参考：1 m 一道（原来 0.5 m，线密了远处会起摩尔纹、也抢主体），
-  // 颜色比地面只亮一档，坐标轴是再亮一档的中性线。亮线 + 青色坐标轴是上一个十年的科幻风，去掉。
-  const gridStep = 2;
-  const gridPositions = [];
-  const gridColors = [];
-  const addGridLine = (x1, y1, x2, y2) => {
-    gridPositions.push(x1, y1, .001, x2, y2, .001);
-    gridColors.push(0, 0, 0, 0, 0, 0);
-  };
-  for (let x = -floorWidth / 2; x <= floorWidth / 2 + 1e-6; x += gridStep) {
-    addGridLine(x, -floorDepth / 2, x, floorDepth / 2);
-  }
-  for (let y = -floorDepth / 2; y <= floorDepth / 2 + 1e-6; y += gridStep) {
-    addGridLine(-floorWidth / 2, y, floorWidth / 2, y);
-  }
-  // 网格线是不是坐标轴：逐顶点颜色按主题重画，所以这里记下每条线的"身份"而不是颜色。
-  const gridIsAxis = [];
-  for (let x = -floorWidth / 2; x <= floorWidth / 2 + 1e-6; x += gridStep) gridIsAxis.push(Math.abs(x) < 1e-6);
-  for (let y = -floorDepth / 2; y <= floorDepth / 2 + 1e-6; y += gridStep) gridIsAxis.push(Math.abs(y) < 1e-6);
-  const gridGeometry = new THREE.BufferGeometry();
-  gridGeometry.setAttribute("position", new THREE.Float32BufferAttribute(gridPositions, 3));
-  const gridColorAttribute = new THREE.Float32BufferAttribute(gridColors, 3);
-  gridGeometry.setAttribute("color", gridColorAttribute);
-  const grid = new THREE.LineSegments(gridGeometry, new THREE.LineBasicMaterial({ vertexColors: true }));
-  scene.add(grid);
 
   // 舞台配色跟随主题。
   // dark 保留墨色天穹，地面单独采用 MuJoCo 式深蓝灰棋盘格；
@@ -313,14 +265,14 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   // light 是"纸面摄影棚"：背景与界面浅色同族，地面压到中浅灰（白色地面在线性空间会被布光推到过曝）。
   const STAGE_THEMES = {
     dark: {
-      background: "#0b0c0e", floor: 0xffffff, floorRoughness: .64, floorSpecular: .1, border: 0x2c3037, axis: 0x70879a, line: 0x4c657a,
+      background: "#0b0c0e", floor: 0xffffff, floorRoughness: .64, floorSpecular: .1,
       fogNear: 14, fogFar: 48, pool: .15,
       skyTop: "#050607", skyHorizon: "#101215", skyBottom: "#07080a",
     },
     light: {
-      background: "#f6f6f4", floor: 0xf6f6f3, floorRoughness: .97, floorSpecular: 0, border: 0xd8dcd6, axis: 0xb9c2ba, line: 0xc6ccc6,
+      background: "#d6d9da", floor: 0xe9eae8, floorRoughness: .97, floorSpecular: 0,
       fogNear: 14, fogFar: 48, pool: 0,
-      skyTop: "#f5f5f3", skyHorizon: "#f6f6f4", skyBottom: "#f4f5f2",
+      skyTop: "#c2c8ce", skyHorizon: "#d6d9da", skyBottom: "#c9cccb",
     },
   };
   // 天穹：一张竖向渐变贴图罩在球内壁上，地平线处最亮。
@@ -347,19 +299,6 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   );
   dome.renderOrder = -1;
   scene.add(dome);
-  const axisScratch = new THREE.Color();
-  const lineScratch = new THREE.Color();
-  function updateGridColors() {
-    // Float32BufferAttribute 会复制构造数组，必须写 attribute.array 才会更新显存。
-    const gridColorArray = gridColorAttribute.array;
-    for (let index = 0; index < gridIsAxis.length; index += 1) {
-      const color = gridIsAxis[index] ? axisScratch : lineScratch;
-      const offset = index * 6;
-      gridColorArray[offset] = color.r; gridColorArray[offset + 1] = color.g; gridColorArray[offset + 2] = color.b;
-      gridColorArray[offset + 3] = color.r; gridColorArray[offset + 4] = color.g; gridColorArray[offset + 5] = color.b;
-    }
-    gridColorAttribute.needsUpdate = true;
-  }
   function followGround(position) {
     // 地面窗口按 2 m 贴图周期吸附；offset 抵消窗口平移，纹理在世界空间保持固定。
     const floorX = Math.round(position.x / FLOOR_TILE) * FLOOR_TILE;
@@ -369,21 +308,6 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
       floor.position.y = floorY;
       floorDetail.offset.set(floorX / FLOOR_TILE, floorY / FLOOR_TILE);
       darkFloorDetail.offset.set(floorX / FLOOR_TILE, floorY / FLOOR_TILE);
-    }
-    // 网格按 1 m 周期吸附；重新判断世界坐标轴，避免坐标轴颜色随窗口一起搬走。
-    const gridX = Math.round(position.x / gridStep) * gridStep;
-    const gridY = Math.round(position.y / gridStep) * gridStep;
-    if (grid.position.x !== gridX || grid.position.y !== gridY) {
-      grid.position.x = gridX;
-      grid.position.y = gridY;
-      const verticalCount = floorWidth / gridStep + 1;
-      for (let index = 0; index < gridIsAxis.length; index += 1) {
-        const worldCoordinate = index < verticalCount
-          ? gridX - floorWidth / 2 + index * gridStep
-          : gridY - floorDepth / 2 + (index - verticalCount) * gridStep;
-        gridIsAxis[index] = Math.abs(worldCoordinate) < 1e-6;
-      }
-      updateGridColors();
     }
   }
   // 地面"光池"：一张加色混合的径向渐变面片，跟着机器人走。
@@ -500,8 +424,6 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
     floor.material.map = stageDark ? darkFloorDetail : floorDetail;
     floor.material.specularIntensity = theme.floorSpecular;
     floor.material.needsUpdate = true;
-    // 普通场景与足球场外共用同一地表材质；仅场内草皮使用独立贴图。
-    floor.material.emissiveIntensity = stageDark ? 0 : .18;
   };
   scene.fog = new THREE.Fog(0x050607, 9, 30);
   const setStageTheme = (dark) => {
@@ -528,13 +450,7 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
       ? wallTexture([[0, "rgba(44,48,55,1)"], [.3, "rgba(30,33,38,1)"], [.72, "rgba(18,20,23,.7)"], [1, "rgba(12,13,15,0)"]])
       : wallTexture([[0, "rgba(196,203,211,1)"], [.45, "rgba(214,220,226,.9)"], [1, "rgba(226,231,236,0)"]]);
     wallMaterial.needsUpdate = true;
-    // 浅色展示只保留地面、网格和真实接触阴影；围墙与推荐范围框不再围出一块“面板”。
     arena.visible = dark;
-    border.visible = dark;
-    border.material.color.setHex(theme.border);
-    axisScratch.setHex(theme.axis);
-    lineScratch.setHex(theme.line);
-    updateGridColors();
   };
   setStageTheme(false);
 
@@ -606,7 +522,7 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   };
 
   return {
-    scene, camera, renderer, orbit, floor, grid, render, applyQuality, followLight, setShadowExtent, setStageInset, setStageTheme, setPoolScale,
+    scene, camera, renderer, orbit, floor, render, applyQuality, followLight, setShadowExtent, setStageInset, setStageTheme, setPoolScale,
     // 当前档位可用的环境贴图（轻量档为 null）。机器人材质要显式挂它，
     // 否则 three r163 会用 scene.environmentIntensity 覆盖材质自己的 envMapIntensity。
     environment: () => environmentTexture,

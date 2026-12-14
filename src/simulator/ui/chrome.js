@@ -1,5 +1,5 @@
 // 顶栏 / 主控条 / HUD 的跨断点重排。
-// 桌面端把「开始 / 复位」「输入」「物理透镜」收进底部主控条，画质并入「场景」页签。
+// 桌面端把「开始 / 复位」「物理透镜」收进底部主控条，画质并入「场景」页签。
 // 窄屏保留顶部主题、语言与 GitHub，仿真辅助功能收进「更多」。
 // 纯 DOM 搬移：断点由调用方给（desktop()），组件自己不订阅媒体查询。
 
@@ -20,7 +20,7 @@ export function createChrome({ $, desktop }) {
     const icons = $("hudIcons");
     const manual = $("topManual");
     const gh = document.querySelector(".gh-link");
-    const inputPill = document.querySelector(".hud-bl");
+    $("motionHud").open = false;
     const lensPill = document.querySelector(".hud-br");
 
     const quality = document.querySelector(".quality-control");
@@ -38,7 +38,7 @@ export function createChrome({ $, desktop }) {
 
     if (wide) {
       hudRow?.append($("scoreBoard"), $("speedChip"));
-      $("transport").append(inputPill, lensPill, $("start"), $("reset"));
+      $("transport").append(lensPill, $("start"), $("reset"));
       // 图标按原始顺序回到图标行（更多按钮留在末尾，桌面端 CSS 隐藏）。
       for (const id of ICON_ORDER) icons.insertBefore($(id), moreButton);
       icons.append(manual, gh);
@@ -52,7 +52,7 @@ export function createChrome({ $, desktop }) {
 
     // 窄屏：开始与复位在左上，全局常用入口在右上，辅助功能收进「更多」。
     hudRow?.prepend($("start"), $("reset"));
-    for (const node of [icons, inputPill, lensPill]) $("scene").insertBefore(node, $("osd"));
+    for (const node of [icons, lensPill]) $("scene").insertBefore(node, $("setupTabs"));
     menu.replaceChildren();
     for (const [node, text] of menuNodes) {
       node.dataset.label = text;
@@ -66,6 +66,22 @@ export function createChrome({ $, desktop }) {
     if (gh) { delete gh.dataset.label; icons.insertBefore(gh, moreButton); }
     if (quality) menu.append(quality);
   };
+
+  // 选择动作或按 Esc 后将键盘焦点交还菜单按钮，外部点击保持原目标。
+  const picker = $("motionHud");
+  const closePicker = () => {
+    picker.open = false;
+    $("motionToggle").focus({ preventScroll: true });
+  };
+  $("motionList").addEventListener("click", (event) => {
+    if (event.target.closest("[data-motion]")) closePicker();
+  }, true);
+  picker.addEventListener("toggle", () => {
+    if (picker.open) picker.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+  });
+  document.addEventListener("focusin", (event) => {
+    if (picker.open && !picker.contains(event.target)) picker.open = false;
+  });
 
   // 「更多」菜单：点按钮开合，点外面或按 Esc 收起；点菜单里的按钮后自动收起。
   const setMenu = (open) => {
@@ -84,12 +100,18 @@ export function createChrome({ $, desktop }) {
     if (event.target.closest?.("button, a")) setMenu(false);
   });
   document.addEventListener("pointerdown", (event) => {
+    if (picker.open && !picker.contains(event.target)) picker.open = false;
     if (!isMenuOpen()) return;
     if ($("moreMenu").contains(event.target) || $("moreButton").contains(event.target)) return;
     setMenu(false);
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && isMenuOpen()) setMenu(false);
+    if (event.key !== "Escape") return;
+    if (picker.open) {
+      event.preventDefault();
+      closePicker();
+    }
+    if (isMenuOpen()) setMenu(false);
   });
 
   return { layout, closeMenu: () => setMenu(false) };

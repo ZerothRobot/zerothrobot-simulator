@@ -1,4 +1,4 @@
-// 左侧机型轨 + 左下策略选择的展示组件。
+// 机型列表与主控条策略选择的展示组件。
 // 纯展示：状态由调用方通过 state() 现取，点击通过回调上抛，组件自己不碰仿真与路由。
 
 import { tr } from "../i18n.js";
@@ -36,8 +36,6 @@ export function createRail({ $, robots, policies, policiesForRobot, state, heigh
     const robot = robots[robotKey];
     const robotList = $("robotList");
     if (!robot || !robotList) return;
-    $("railHeadline").textContent = robot.label ?? robot.name;
-    $("railRobotMeta").textContent = tr("{0} 自由度 · 身高 {1}", robot.jointNames.length, heightText(robotKey, robot));
     for (const item of robotList.children) {
       const key = item.dataset.robot;
       const on = key === robotKey;
@@ -54,7 +52,6 @@ export function createRail({ $, robots, policies, policiesForRobot, state, heigh
     if (policyListRobot !== robotKey) {
       policyListRobot = robotKey;
       const entries = policiesForRobot(policies, robotKey);
-      $("railPolicyCount").textContent = tr("{0} 项", entries.length);
       list.replaceChildren(...entries.map(([key, entry]) => {
         const item = document.createElement("button");
         item.type = "button";

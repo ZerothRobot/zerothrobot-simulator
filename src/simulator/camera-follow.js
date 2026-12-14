@@ -18,6 +18,11 @@ export function followRobot(camera, orbit, position, verticalOffset = 0, follow 
     const tau = follow.tau > 0 ? follow.tau : 0;
     const dt = Number.isFinite(follow.ts) && Number.isFinite(follow.now) ? Math.max(0, (follow.now - follow.ts) / 1000) : 0;
     const ratio = tau > 0 && dt > 0 ? 1 - Math.exp(-dt / tau) : 1;
+    // 静止时忽略根节点的亚毫米摆动，累计位移超过阈值后仍按时间常数跟随。
+    if (dt > 0 && Math.hypot(targetX - follow.x, targetY - follow.y, targetZ - follow.z) < .001) {
+      follow.ts = follow.now;
+      return;
+    }
     follow.x = Number.isFinite(follow.x) ? follow.x + (targetX - follow.x) * ratio : targetX;
     follow.y = Number.isFinite(follow.y) ? follow.y + (targetY - follow.y) * ratio : targetY;
     follow.z = Number.isFinite(follow.z) ? follow.z + (targetZ - follow.z) * ratio : targetZ;

@@ -28,7 +28,6 @@ const mode = params.get("view") || "bust";
 const robotKey = params.get("robot") || "origo";
 
 const view = createScene(document.getElementById("stage"));
-view.grid.visible = false;                      // 网格线进缩略图太脏
 // 卡片里不需要地面：一块干净的天光渐变比"地平线 + 网格"更像产品图。
 view.floor.visible = false;
 {

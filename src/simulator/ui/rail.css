@@ -1,10 +1,8 @@
 /* ==========================================================================
-   左上机型轨 + 左下 hero
+   左上机型列表
    ========================================================================== */
 
-.robot-rail { width: min(100%, 268px); }
-.rail-kicker { display: flex; gap: 8px; margin-bottom: 10px; }
-.rail-kicker output { color: var(--text-faint); }
+.robot-rail { width: 248px; }
 .rail-switch { counter-reset: rail; display: grid; }
 
 /* 机型行：官网"01–05 点阵编号 + 发丝线"的列表。编号由 CSS 计数器生成，不动 DOM。 */
@@ -19,7 +17,7 @@
   cursor: pointer;
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
-  padding: 9px 14px;
+  padding: 7px 12px;
   text-align: left;
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease),
     border-color var(--dur-1) var(--ease), padding var(--dur-2) var(--ease);
@@ -47,96 +45,34 @@
 .rail-switch .rail-item.sel b { font-family: var(--display); font-size: 24px; font-weight: 900; }
 .rail-switch .rail-item.sel i { color: var(--text-dim); }
 
-/* ---------- 左下 hero：超大机型名 + 策略胶囊 ---------- */
-.hero { position: relative; isolation: isolate; }
-.hero-kicker { display: none; }
-.hero-name {
-  font: 900 32px/34px var(--display);
-  letter-spacing: -.02em;
-  text-transform: uppercase;
-}
-.hero-meta { color: var(--text-dim); font: 400 12px/18px var(--mono); margin-top: 4px; }
-.hero-policies { margin-top: 14px; pointer-events: auto; }
-.hero-policies .rail-kicker { margin-bottom: 10px; }
-/* 跟踪动作胶囊：与策略胶囊同一套样式，跟在它下面。 */
-.hero-motions { margin-top: 14px; pointer-events: auto; }
-.hero-motions[hidden] { display: none; }
-.hero-motions .rail-kicker { margin-bottom: 10px; }
-
-.policy-pills { display: flex; flex-wrap: wrap; gap: 8px; }
-.policy-pills .rail-item {
-  background: var(--panel-flat);
-  border: 1px solid var(--hair-strong);
-  border-radius: var(--radius-pill);
-  color: var(--text-dim);
-  cursor: pointer;
-  font: 500 12px/14px var(--sans);
-  height: 36px;
-  padding: 0 18px;
-  transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease),
-    color var(--dur-1) var(--ease);
-}
-.policy-pills .rail-item:hover { border-color: var(--text-faint); color: var(--text); }
-.policy-pills .rail-item.sel {
-  background: var(--accent-fill);
-  border-color: var(--accent-fill);
-  color: var(--accent-ink);
-  font-weight: 700;
-}
-
-/* 左栏在手机上只保留浮动控制区。桌面上由机型和读数的实际高度决定动作列表的可用空间。 */
+/* 桌面左上区域由机型列表、记分牌和透镜读数组成。 */
 .stage-rail { display: contents; }
-.hero-motions summary { align-items: center; cursor: pointer; list-style: none; }
-.hero-motions summary::-webkit-details-marker { display: none; }
-.hero-motions summary::after { content: "+"; font: 600 16px/16px var(--sans); }
-.hero-motions[open] summary::after { content: "-"; }
-
 @media (min-width: 980px) {
   .stage-rail {
     position: absolute;
     z-index: 4;
-    inset: 92px auto 86px 24px;
-    width: min(390px, 32vw);
+    top: 92px;
+    left: 24px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
     pointer-events: none;
   }
   .stage-rail > * { pointer-events: auto; }
-  .stage-rail .hud-tl { position: static; flex: none; max-width: 100%; }
-  .stage-rail .motion-hud { flex-wrap: wrap; gap: 5px 10px; }
-  .robot-rail, .hero {
+  .stage-rail .hud-tl { position: static; }
+  .robot-rail {
     background: color-mix(in srgb, var(--panel-flat) 92%, transparent);
     border: 1px solid var(--hair);
     border-radius: var(--radius);
-    padding: 12px;
+    padding: 6px;
   }
-  .rail-switch .rail-item i, .stage-rail .rail-kicker output { color: var(--text-dim); }
-  .hero {
-    display: flex;
-    flex-direction: column;
-    margin-top: auto;
-    overflow: auto;
-    overscroll-behavior: contain;
-    width: fit-content;
-    max-width: 100%;
-  }
-  .hero-motions[open]:not([hidden]) { display: flex; flex-direction: column; min-height: 72px; }
-  .hero-motions .policy-pills { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-  .hero-motions .rail-item { padding: 0 12px; }
-  .stage-rail .rail-kicker { margin-bottom: 8px; }
-  .stage-rail .hero-motions:not([open]) summary { margin-bottom: 0; }
-  .stage-rail .policy-pills { gap: 6px; }
-  .stage-rail .policy-pills button { padding-inline: 11px; }
-  body[data-touch="true"] .policy-pills button { min-height: 40px; }
+  .rail-switch .rail-item i { color: var(--text-dim); }
 }
 
-/* 平板和矮屏使用横排机型选择。窄窗口只滚动左栏，摇杆及主控条保留在栏外。 */
 @media (min-width: 980px) and (max-width: 1199px), (min-width: 980px) and (max-height: 850px) {
-  .stage-rail { inset: 80px auto 82px 16px; width: min(350px, 33vw); gap: 8px; }
+  .stage-rail { top: 82px; left: 16px; width: min(350px, 33vw); gap: 8px; }
   .robot-rail { width: 100%; padding: 4px; }
-  .robot-rail .rail-kicker, .rail-switch .rail-item i, .rail-switch .rail-item::before,
-  .stage-rail .hero-name, .stage-rail .hero-meta { display: none; }
+  .rail-switch .rail-item i, .rail-switch .rail-item::before { display: none; }
   .rail-switch { grid-template-columns: repeat(3, 1fr); gap: 3px; }
   .rail-switch .rail-item, .rail-switch .rail-item.sel {
     display: flex; justify-content: center; border: 0; padding: 0 3px; min-height: 36px; border-radius: var(--radius-sm);
@@ -144,26 +80,10 @@
   .rail-switch .rail-item + .rail-item { border: 0; }
   .rail-switch .rail-item b, .rail-switch .rail-item.sel b { font: 650 13px/18px var(--sans); }
   .rail-switch .rail-item.sel { background: var(--accent-fill); color: var(--accent-ink); }
-  .hero { padding: 10px; }
-  .hero:has(.hero-motions:not([hidden])) { width: 100%; }
-  .hero-policies { margin: 0; }
-  .hero-motions { margin-top: 10px; }
-  .stage-rail .policy-pills button { padding-inline: 9px; }
-}
-@media (min-width: 980px) and (max-height: 650px) {
-  .stage-rail .hero-policies .rail-kicker { display: none; }
-  .stage-rail .motion-hud span { display: none; }
-  .stage-rail .hud-tl { max-height: 40%; overflow: auto; }
 }
 @media (min-width: 2560px) and (min-height: 1200px) {
-  .stage-rail, .top-bar, .transport, .dock, .osd { zoom: 1.25; }
+  .stage-rail, .top-bar, .transport, .dock { zoom: 1.25; }
 }
 @media (min-width: 3400px) and (min-height: 1700px) {
-  .stage-rail, .top-bar, .transport, .dock, .osd { zoom: 1.5; }
-}
-@media (min-width: 980px) and (max-height: 540px) {
-  .stage-rail .hud-tl { flex-flow: row wrap; align-items: center; }
-  .stage-rail .motion-hud { letter-spacing: 0; }
-  .stage-rail .hero-motions { margin-top: 6px; }
-  .stage-rail .hero-motions summary { margin-bottom: 4px; }
+  .stage-rail, .top-bar, .transport, .dock { zoom: 1.5; }
 }

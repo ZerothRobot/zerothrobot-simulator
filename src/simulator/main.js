@@ -80,7 +80,7 @@ import {
   policies,
   robots,
 } from "./config.js";
-import { isEnglish, onLangChange, otherLangLabel, setLang, tr, translateDom } from "./i18n.js";
+import { isEnglish, onLangChange, otherLangLabel, setLang, tr, translateCore, translateDom } from "./i18n.js";
 // note 是训练 / 选型工程记录，界面上不显示（见 ui/rail.js 的注释），不进字典。
 // i18n-ignore-prop: note
 // 皮肤名来自 appearances.json（数据不是源码）：tr(skin.title) 的键在那个文件的 title 字段里，
@@ -152,9 +152,6 @@ let referenceClip, referenceCatalog, referenceCatalogPath, referenceRenderedFram
 let bridgeMotionClip = null;
 // M1 动作跟踪的参考动作
 let m1TrackClip = null;
-// 左上角「参考动作」铭牌要显示中文动作名，资产里的 title 是源文件名，所以单独记一份。
-let m1TrackTitle = "";
-let bridgeMotionTitle = "";
 let bridgeMotionClipRaw = null;
 // 参考虚影的锚点：把 clip 的第 0 帧平移到机器人的初始位姿上（含落地高度差），
 // 这样虚影一开始和实体严格重合，之后按参考轨迹相对展开。
@@ -225,7 +222,6 @@ function applyActiveAppearance() {
   if (!customizable) applyProductMaterialFinish(robot, activeRobotKey);
 }
 let actualPolicyDt = POLICY_DT;
-let odometer = 0, odometerX = null, odometerY = null;
 
 
 const {
@@ -355,7 +351,6 @@ $("qualitySelect").onchange = () => {
 };
 
 // 混合形态设备按最后一次输入重新判定；只影响自动档。
-// 手柄也要能进来：之前只挂 pointerdown/keydown，所以 OSD 的「输入」永远显示不出手柄。
 function refreshCapabilities() {
   const previous = effectiveTier();
   caps = detectCaps();
@@ -997,7 +992,6 @@ async function loadBridgeMotionClip(policy, id, track) {
   const motion = policy.motions.find((entry) => entry.id === id) ?? policy.motions[0];
   const bytes = await fetchBinary(publicAsset(motion.file), track?.(`motion:${motion.file}`, motion.file));
   bridgeMotionClipRaw = parseBridgeMotion(new TextDecoder().decode(bytes));
-  bridgeMotionTitle = motion.title; // 铭牌用配置里的动作名（已过 tr），不用资产里的源文件名
   bridgeMotionClip = referenceAlignMode === "rotate"
     ? rotateMotionToZeroYaw(bridgeMotionClipRaw)
     : bridgeMotionClipRaw;
@@ -1011,26 +1005,30 @@ async function loadM1TrackClip(policy, id, track) {
   const motion = policy.motions.find((entry) => entry.id === id) ?? policy.motions[0];
   const bytes = await fetchBinary(publicAsset(motion.file), track?.(`motion:${motion.file}`, motion.file));
   m1TrackClip = parseM1Motion(new TextDecoder().decode(bytes));
-  m1TrackTitle = motion.title;
   referenceRenderedFrame = -1;
   referenceAnchor = null;
   return m1TrackClip;
 }
 
-// 跟踪策略的动作片段：桌面端在左下 hero 里给一排胶囊（与「切换策略」同一套样式）；
-// 移动端顶栏下拉（#motionClip）照旧。两边共用 #motionClip 的值，点击都走 applyMotionClip。
+// 桌面动作菜单与移动端选择器共用动作值和加载流程。
 function syncMotionChips(policy = activePolicy) {
   const list = $("motionList");
   if (!list) return;
   const mode = policy?.mode;
   const entries = ["bridgeMotion", "m1EduTracking"].includes(mode)
-    ? (policy.motions ?? []).map((motion) => ({ id: motion.id, title: motion.title }))
+    ? (policy.motions ?? []).map((motion) => ({ id: motion.id, title: translateCore(motion.title, isEnglish()) ?? motion.title, seconds: motion.seconds }))
     : ["supermimic", "rlJaxMimic"].includes(mode)
-      ? (referenceCatalog?.clips ?? []).map((clip) => ({ id: clip.id, title: shortMotionTitle(clip.title) }))
+      ? (referenceCatalog?.clips ?? []).map((clip) => ({ id: clip.id, title: shortMotionTitle(clip.title), seconds: clip.frames / referenceCatalog.fps }))
       : [];
-  $("heroMotions").hidden = entries.length === 0;
-  $("railMotionCount").textContent = tr("{0} 项", entries.length);
+  // 先翻译动作名，再加时长，确保移动端选项与桌面菜单一致。
+  for (const [index, entry] of entries.entries()) {
+    const option = $("motionClip").options[index];
+    if (option) option.textContent = motionOptionLabel(entry.title, entry.seconds);
+  }
+  $("motionHud").open = false;
+  $("motionHud").hidden = !entries.length;
   const current = $("motionClip").value;
+  $("motionName").textContent = entries.find((entry) => entry.id === current)?.title ?? "";
   list.replaceChildren(...entries.map((entry) => {
     const item = document.createElement("button");
     item.type = "button";
@@ -1041,7 +1039,7 @@ function syncMotionChips(policy = activePolicy) {
     item.classList.toggle("sel", on);
     item.setAttribute("aria-pressed", String(on));
     item.onclick = () => {
-      if (entry.id === $("motionClip").value) return;
+      if (selectionBusy || entry.id === $("motionClip").value) return;
       $("motionClip").value = entry.id;
       syncMotionChips();   // 先把高亮翻过去，再让 change 去加载动作。
       $("motionClip").dispatchEvent(new Event("change", { bubbles: true }));
@@ -1053,8 +1051,6 @@ function syncMotionChips(policy = activePolicy) {
 function setComparisonMode(enabled) {
   $("scene").classList.toggle("comparison-active", enabled);
   $("motionClip").hidden = !enabled;
-  if ($("motionChips")) $("motionChips").hidden = !enabled;
-  $("motionHud").hidden = !enabled;
   if (enabled) {
     $("cmdPanel").hidden = true;
     userControls.controllerState.keyboardKeys.clear();
@@ -1062,7 +1058,6 @@ function setComparisonMode(enabled) {
   } else {
     layoutLibs();
   }
-  // 桌面端的动作胶囊跟着当前策略走：切回速度策略必须收起，不能留在左下角。
   syncMotionChips();
   syncStageInset();
 }
@@ -1259,8 +1254,6 @@ function renderTerrain() {
   invalidateScene();
   clearTerrainVisual();
   propNodes.clear();
-  // 网格在所有场景持续显示；足球场贴图覆盖场内网格，场外与普通地表保持同一套世界坐标网格。
-  view.grid.visible = true;
   // 阴影框始终跟随机器人：足球场景用较精细的 ±3.2 m，其余场景保留 ±5 m 活动覆盖。
   view.setShadowExtent?.(terrainState.kind === "football" ? 3.2 : 5);
   // 场外继续使用普通地表；只有足球场贴图范围内显示草地，不额外铺场外草带。
@@ -1425,12 +1418,7 @@ function renderFootball() {
   const textures = soccerTextureSet();
   const ink = terrainInk();
   const pitchMap = themedPitchTexture(stageDark);
-  // 场外区域由 scene.js 的连续地面统一渲染为草色，不再叠加一块有外边缘的草带。
-  // 正式球场的贴图、广告板和球门仍保持原尺寸与碰撞关系。
-  // 草皮不能带按深度斜率缩放的 polygonOffset：它会把整块草皮往相机方向拉
-  // （掠射角下能拉出几厘米），把只高出 2 mm 的脚下光环一起吞掉——
-  // 机位稍有变化，光环就整圈或半圈地时隐时现，这就是"场地光影在抖"。
-  // 草皮比草带高 1.8 mm、比地面网格线高 2 mm，深度缓冲本身就分得开。
+  // 场内草皮高于地面 5 mm，保持实际深度，避免掠射角下遮挡脚下光环。
   const pitch = new THREE.Mesh(
     new THREE.PlaneGeometry(length, width),
     // 图还没加载完时先用纯色（暗场近黑 / 浅场浅灰），图到了再就地换贴图。
@@ -1560,6 +1548,7 @@ function syncPolicyLabels() {
 }
 narrowPolicy.addEventListener("change", syncPolicyLabels);
 onLangChange(syncPolicyLabels);
+onLangChange(() => syncMotionChips());
 
 function populatePolicies(robotKey, selected) {
   $("policy").replaceChildren(...policiesForRobot(policies, robotKey)
@@ -1749,7 +1738,7 @@ async function loadSelection(robotKey, policyKey = robots[robotKey].defaultPolic
     if (["supermimic", "rlJaxMimic"].includes(nextPolicy.mode)) {
       $("motionClip").value = referenceClip?.id && referenceCatalog.clips.some((clip) => clip.id === referenceClip.id) ? referenceClip.id : referenceCatalog.clips[0].id;
       referenceClip = referenceCatalog.clips.find((clip) => clip.id === $("motionClip").value);
-      syncMotionChips();   // 恢复上次那段动作后，胶囊的高亮要跟着对齐。
+      syncMotionChips();   // 恢复动作时同步菜单选中状态。
     } else if (nextPolicy.mode !== "bridgeMotion") {
       referenceClip = null; if (referenceGhost) referenceGhost.visible = false;
     }
@@ -1863,13 +1852,10 @@ function setBallPosition(point) {
 
 // 进球判定：球心越过端线、落在门框内、且高度低于横梁 → 加一分并整场复位。
 function updateGoalDisplay() {
-  const el = $("osdGoals");
-  if (el) el.textContent = tr("进球 {0}", goalCount);
-  const board = $("scoreValue");
-  if (board) board.textContent = String(goalCount);
+  updateReadout("scoreValue", String(goalCount));
 }
 
-// 记分牌只在球场出现：窄屏上 OSD 那行是隐藏的，比分得有自己的位置。
+// 记分牌只在球场显示。
 function syncScoreBoard() {
   const board = $("scoreBoard");
   if (board) board.hidden = terrainState.kind !== "football";
@@ -1997,7 +1983,6 @@ function reset() {
   dragState.appliedBody = -1;
   view.orbit.enabled = true;
   simulation.elapsed = 0;
-  odometer = 0; odometerX = null; odometerY = null;
   simulationLifecycle.rebase();
   invalidateCameraFollow(); // 机器人被放回原点：相机直接跟过去，不要用 0.2 s 滑回去
   mujoco.mj_forward(model, data);
@@ -2091,16 +2076,14 @@ function updateReferenceScene(force = false) {
       referenceRenderedFrame = simulation.referenceFrame;
     }
     $("motionClock").textContent = `${(simulation.referenceFrame / bridgeMotionClip.fps).toFixed(2)} s`;
-    $("motionName").textContent = bridgeMotionTitle || bridgeMotionClip.title;
     return;
   }
   if (activePolicy?.mode === "m1EduTracking") {
-    // M1 没有参考虚影（参考只在策略的 goal 里），但铭牌要如实走时间、显示动作名。
+    // M1 的参考动作仅用于策略目标，主控条显示播放时间。
     if (referenceGhost) referenceGhost.visible = false;
     if (m1TrackClip) {
       const frame = Math.min(simulation.referenceFrame, m1TrackClip.frames - 1);
       $("motionClock").textContent = `${(frame / m1TrackClip.fps).toFixed(2)} s`;
-      $("motionName").textContent = m1TrackTitle;
     }
     return;
   }
@@ -2130,7 +2113,6 @@ function updateReferenceScene(force = false) {
   }
   const seconds = (simulation.referenceFrame / referenceCatalog.fps).toFixed(2);
   $("motionClock").textContent = `${seconds} s`;
-  $("motionName").textContent = shortMotionTitle(referenceClip.title);
 }
 
 
@@ -2442,7 +2424,7 @@ function startSimulation() {
 }
 
 let renderLoopActive = false, renderFrameHandle = null;
-let lastFrameTs = null, fpsEma = 0, osdLastDraw = 0;
+let lastFrameTs = null, osdLastDraw = 0;
 let osdStepCount = 0, osdLastSteps = 0, osdHzLastTs = 0;
 function updateReadout(id, text) {
   const node = $(id);
@@ -2461,10 +2443,6 @@ function renderFrame(timestamp) {
     renderFrameHandle = requestAnimationFrame(renderFrame);
     return;
   }
-  if (lastFrameTs !== null && now > lastFrameTs) {
-    const instant = 1000 / (now - lastFrameTs);
-    fpsEma = fpsEma ? fpsEma * .9 + instant * .1 : instant;
-  }
   lastFrameTs = now;
   if (simulation.running && qualityPreference === "auto") fpsGovernor.frame(now, sessionFloor);
   // 物理拍与画面刷新不同步：按调度相位在"上一步"与"当前步"之间插值，画面才不会一格一格跳。
@@ -2478,10 +2456,6 @@ function renderFrame(timestamp) {
   // 姿态同步后量一次真实身高（脚底到头顶），量完刷新机型轨上的数字。
   if (pendingHeightKey && ++pendingHeightFrames >= 3) measureStandingHeight(pendingHeightKey);
   const rootBody = rootLinkNode(bodyNodes);
-  if (rootBody) {
-    if (odometerX !== null) odometer += Math.hypot(rootBody.position.x - odometerX, rootBody.position.y - odometerY);
-    odometerX = rootBody.position.x; odometerY = rootBody.position.y;
-  }
   if (rootBody && cameraFollowEnabled) {
     cameraFollow.now = now;
     followRobot(view.camera, view.orbit, rootBody.position, cameraFollowVerticalOffset, cameraFollow);
@@ -2499,22 +2473,15 @@ function renderFrame(timestamp) {
   if (now - osdLastDraw > 100) {
     osdLastDraw = now;
     updateReadout("clock", `${simulation.elapsed.toFixed(2)} s`);
-    updateReadout("osdFps", `${Math.round(fpsEma)} FPS`);
     // 实测策略步频：暂停或掉速时如实显示，而不是标称周期。
     const measuredHz = osdHzLastTs ? (osdStepCount - osdLastSteps) * 1000 / (now - osdHzLastTs) : 0;
     osdLastSteps = osdStepCount; osdHzLastTs = now;
-    // 暂停时不显示 0 HZ（容易被读成卡顿）：直接写"暂停"，恢复后回到实时步频。
-    const hzText = simulation.running ? `${Math.round(measuredHz)} HZ` : tr("暂停");
-    updateReadout("osdHz", hzText);
     if ($("devHz").offsetParent) {
       updateReadout("devHz", simulation.running ? `${Math.round(measuredHz)} Hz` : tr("暂停"));
       const median = inferPercentile(0.5);
       updateReadout("devInferMs", `${median.toFixed(1)} ms`);
       $("devInferMs").title = tr("推理 p50 {0} / p95 {1} ms（近 {2} 次）", median.toFixed(2), inferPercentile(0.95).toFixed(2), inferSamples.length);
     }
-    updateReadout("osdDist", tr("路程 {0} m", odometer.toFixed(1)));
-    updateReadout("osdTier", effectiveTier().toUpperCase());
-    updateReadout("inputMode", lastInput ? ({ keyboard: tr("键盘"), touch: tr("触屏"), mouse: tr("鼠标"), pen: tr("触控笔"), gamepad: tr("手柄") })[lastInput] || lastInput : tr("自动"));
     if (lens.isEnabled()) {
       const { vertical, max, contacts, comHeight, weight } = lens.stats;
       const share = weight > 0 ? tr(" · {0}% 体重", Math.round((vertical / weight) * 100)) : "";
@@ -2647,7 +2614,7 @@ function renderDrawer() {
   if (activeLib === "appearance" && robots[activeRobotKey]?.skins !== true) activeLib = null;
   const drawer = $("setupDrawer");
   drawer.hidden = activeLib === null;
-  // 舞台上的浮层（输入 / 视角药丸、摇杆）要跟着让位，样式里按这个类收起它们。
+  // 抽屉展开时收起物理透镜按钮和摇杆。
   $("scene").classList.toggle("drawer-open", activeLib !== null);
   for (const [key, node] of Object.entries(libs)) {
     node.hidden = false;
@@ -3033,7 +3000,7 @@ new ResizeObserver(() => {
   document.documentElement.style.setProperty("--tabs-h", `${libMedia.matches ? 0 : $("setupTabs").offsetHeight}px`);
   syncStageInset();
 }).observe($("setupTabs"));
-// 「输入」「视角」浮层要贴在虚拟摇杆上方，摇杆高度随断点变化，实测后回写变量。
+// 物理透镜按钮位于摇杆上方，按实测高度定位。
 const joystickProbe = document.querySelector(".virtual-joystick");
 const syncJoystickHeight = () => {
   document.documentElement.style.setProperty("--joy-h", `${joystickProbe?.offsetHeight ?? 0}px`);
@@ -3051,7 +3018,7 @@ if (new URLSearchParams(location.search).get("hud") === "0") {
 
 
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") return;
+  if (event.defaultPrevented || event.key !== "Escape") return;
   if (userControls.walkTarget) { userControls.clearWalkTarget(); userControls.recomputeCommand(); }
   if (!libMedia.matches && activeLib !== null) { activeLib = null; renderDrawer(); syncSetupTabs(); }
 });

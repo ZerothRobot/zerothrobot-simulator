@@ -315,8 +315,8 @@ export function createOnboarding({ getDemo } = {}) {
     if (event.target.closest?.("#leftJoystick, #rightJoystick")) done("control");
     if (event.target.closest?.("#appearanceCards .cardlet")) done("skin");
   });
-  const goals = document.querySelector("#osdGoals");
-  if (goals) new MutationObserver(() => done("goal")).observe(goals, { childList: true, characterData: true, subtree: true });
+  const goals = document.querySelector("#scoreValue");
+  if (goals) new MutationObserver(() => { if (Number(goals.textContent) > 0) done("goal"); }).observe(goals, { childList: true, characterData: true, subtree: true });
 
   document.addEventListener("keydown", (event) => {
     if (panel.hidden) return;

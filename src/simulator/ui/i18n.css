@@ -34,28 +34,13 @@ html[lang="zh-CN"] .goal-banner strong { font-size: clamp(3rem, round(10vmin, 12
   html[lang="zh-CN"] .onboarding h2 { font-size: 24px; }
 }
 
-/* 桌面坞是固定纵向图标栏：英文保留图标帮助辨识，仅收紧文字，避免长单词撑出 48px 按钮。 */
+/* 英文纵向标签在展开和收起时共用相同宽度，面板内容区保持 280px。 */
 @media (min-width: 980px) {
-  html[lang="en"] .dock:not(.collapsed) .panel-tabs { gap: 4px; }
-  html[lang="en"] .dock:not(.collapsed) .panel-tabs button { font-size: 8px; letter-spacing: 0; }
-  html[lang="en"] .dock:not(.collapsed) .panel-tabs button svg { display: block; }
+  html[lang="en"] .dock { width: 376px; }
+  html[lang="en"] .dock.collapsed { width: 88px; }
+  html[lang="en"] .dock .panel-tabs { flex-basis: 88px; width: 88px; }
+  html[lang="en"] .dock .panel-tabs button { width: 100%; letter-spacing: 0; }
 }
-
-/* 左下 OSD：字距与内边距收紧一档，末尾的渲染档位才不会被主控条盖住。 */
-html[lang="en"] .osd { letter-spacing: 0; }
-html[lang="en"] .osd span { padding: 0 9px; }
-
-/* 窄一档的桌面：主控条更靠左，英文 OSD 收掉渲染档位（遥测页签里还有）；坞放宽回 348px 装得下五个页签。 */
-@media (min-width: 980px) and (max-width: 1400px) {
-  html[lang="en"] .osd #osdTier { display: none; }
-}
-@media (min-width: 980px) and (max-width: 1279px) {
-  html[lang="en"] .dock { width: 348px; }
-}
-/* 1280–1400px：这一档没有断点规则，英文状态栏又比中文宽一截，卡片左栏只剩一百多像素。
-   「操作说明」改成 "?" 图标、右栏读数允许折行，左栏就排得下标题与机型行。 */
 @media (min-width: 1280px) and (max-width: 1400px) {
-  html[lang="en"] .top-manual { font-size: 0; gap: 0; padding: 0; width: 32px; }
-  html[lang="en"] .top-manual::before { content: "?"; font-size: 12px; }
   html[lang="en"] .task-stats dd { max-width: 180px; }
 }

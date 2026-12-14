@@ -11,9 +11,9 @@ test("正向：整句命中", () => {
 });
 
 test("正向：带参数的句子按模板对上，参数原样搬过去", () => {
-  assert.equal(translateCore("进球 3", true), "Goals 3");
+  assert.equal(translateCore("进球 3/5", true), "Goals 3/5");
   assert.equal(translateCore("球门 1/2", true), "Nets 1/2");
-  assert.equal(translateCore("路程 12.3 m", true), "Dist 12.3 m");
+  assert.equal(translateCore("21 自由度 · 0.87 m", true), "21 DOF · 0.87 m");
   assert.equal(translateCore("任务 02 / 05", true), "Task 02 / 05");
   // 参数里夹着没翻译的中文（切换后新渲染的句子里，参数可能还是旧语言的常量）不影响其余部分。
   assert.equal(translateCore("加载失败：内存不足", true), EN["加载失败：{0}"].replace("{0}", "内存不足"));
@@ -26,7 +26,7 @@ test("正向：参数本身是字典项时一并翻译", () => {
 
 test("反向：译文回中文，重复的译文取先出现的那条", () => {
   assert.equal(translateCore("Reset", false), "复位");
-  assert.equal(translateCore("Goals 3", false), "进球 3");
+  assert.equal(translateCore("Goals 3/5", false), "进球 3/5");
   assert.equal(translateCore("Nets 1/2", false), "球门 1/2");
   assert.equal(translateCore("Physics engine ready", false), "物理引擎已就绪");
   // "Contacts" 同时是「接触」与「接触点」的译文：反向表取先出现的那条。

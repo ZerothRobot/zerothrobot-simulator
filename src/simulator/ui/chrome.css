@@ -64,11 +64,14 @@
   font: 500 12px/12px var(--mono);
   height: 32px;
   letter-spacing: 1px;
-  padding: 0 13px;
+  justify-content: center;
+  width: var(--help-width, auto);
+  padding: 0 var(--help-padding, 13px);
   text-transform: uppercase;
 }
-/* 问号图标只在移动端「更多」菜单里出现（按钮在那儿是图标格）。 */
-.manual-ic { display: none; fill: none; height: 18px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; width: 18px; }
+/* 紧凑布局使用问号图标。 */
+.manual-text { display: var(--help-text, inline); }
+.manual-ic { display: var(--help-icon, none); fill: none; height: 18px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; width: 18px; }
 .top-manual:hover { border-color: var(--text-faint); color: var(--text); }
 
 .gh-link {
