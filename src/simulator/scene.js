@@ -478,10 +478,11 @@ export function createScene(mount, profile = QUALITY_PROFILES.full) {
   };
   // px：右侧被占掉的宽度（内容整体左移 px/2）；py：底部被占掉的高度（内容整体上移 py/2）。
   // py 允许为负：上方被占得比下方多时（移动端引导卡压在顶栏下面），内容要整体往下挪。
-  const setStageInset = (px, py = 0) => {
+  const setStageInset = (px, py = 0, zoom = 1) => {
     const nextX = Math.max(0, Math.round(px || 0));
     const nextY = Math.round(py || 0);
-    if (nextX === stageInsetRight && nextY === stageInsetUp) return;
+    if (nextX === stageInsetRight && nextY === stageInsetUp && zoom === camera.zoom) return;
+    camera.zoom = zoom;
     stageInsetRight = nextX;
     stageInsetUp = nextY;
     resize();

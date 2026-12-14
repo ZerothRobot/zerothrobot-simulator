@@ -20,7 +20,7 @@
     border-bottom: 1px solid var(--hair);
     gap: 8px;
     grid-template-areas: "brand selectors status";
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
     left: 0;
     /* 刘海横屏与独立模式的状态栏：顶栏自己让出安全区。 */
     padding: max(12px, calc(env(safe-area-inset-top) + 4px)) max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
@@ -30,7 +30,7 @@
   }
   .brand { display: grid; gap: 0; grid-area: brand; height: 40px; place-items: center; width: 40px; }
   .brand-logo { height: 26px; width: 26px; }
-  .top-selectors { flex-wrap: nowrap; gap: 6px; grid-area: selectors; min-width: 0; }
+  .top-selectors { justify-content: center; flex-wrap: nowrap; gap: 6px; grid-area: selectors; min-width: 0; }
   .top-selectors select {
     -webkit-appearance: none;
     appearance: none;
@@ -55,8 +55,8 @@
      display: contents 让 select 直接当顶栏的 flex 子项（等宽三列），字号压 0 藏掉「场景」二字。 */
 
   /* 引擎状态只留呼吸灯：字压到 0，::before 的圆点不受影响。 */
-  .top-status { align-items: center; display: flex; grid-area: status; }
-  .top-status .pill { font-size: 0; gap: 0; }
+  .top-status { align-items: center; display: flex; grid-area: status; justify-self: center; }
+  .top-status .pill { font-size: 0; gap: 0; letter-spacing: 0; }
   .top-status .pill::before { height: 7px; width: 7px; }
 
   /* ---------- 舞台浮层：左上主控 / 右上图标 ---------- */
@@ -86,7 +86,7 @@
   /* 复位在窄屏只剩图标：收成和右上图标行一样的 40×40 正圆，
      不再是被 min-width 撑成 44×40 的椭圆胶囊。 */
   .hud-tl .hud-row > #reset { height: 40px; min-height: 40px; min-width: 40px; padding: 0; width: 40px; }
-  .hud-br { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 10px); }
+  .hud-br { bottom: calc(var(--tabs-h, 0px) + var(--joy-h, 0px) + 14px); }
   .hud-br { right: max(10px, env(safe-area-inset-right)); }
   /* 视角下拉并进药丸里：药丸自己当外框，下拉只留原生箭头，整条 40px 都是可点区域。 */
   .hud-br select {
@@ -103,7 +103,7 @@
   .virtual-joystick {
     background: none;
     border: 0;
-    bottom: calc(var(--tabs-h, 0px) + max(8px, env(safe-area-inset-bottom)));
+    bottom: calc(var(--tabs-h, 0px) + 8px);
     box-shadow: none;
     gap: 6px;
     min-width: 0;
@@ -332,7 +332,8 @@
 
 /* 极窄（320 宽）：三个下拉还挤得下，页签文字压到 10.5px。 */
 @media (max-width: 380px) {
-  .top-bar { gap: 5px; }
+  .top-bar { gap: 5px; grid-template-columns: 30px minmax(0, 1fr) 30px; }
+  .brand { width: 30px; }
   .top-selectors { gap: 4px; }
   .top-selectors select { font-size: 12px; padding: 0 18px 0 6px; }
 
@@ -343,7 +344,7 @@
 /* 矮屏（手机横屏 / 小屏）：舞台不再保底 420，摇杆压到最紧。 */
 @media (max-width: 979px) and (max-height: 620px) {
   #scene { min-height: 0; }
-  .virtual-joystick { bottom: calc(var(--tabs-h, 0px) + max(6px, env(safe-area-inset-bottom))); gap: 4px; }
+  .virtual-joystick { bottom: calc(var(--tabs-h, 0px) + 6px); gap: 4px; }
   .joystick-base { height: 84px; width: 84px; }
   .joystick-knob { height: 32px; width: 32px; }
 }
@@ -502,7 +503,30 @@
 @media (max-width: 979px) {
   .joystick-label output { font-family: ui-monospace, monospace; letter-spacing: 0; }
   .setup-tabs button { min-width: 0; }
-  .stage-rail .hud-tl { max-width: calc(100vw - 20px); }
+  /* 透镜读数在主控下方分两列，支撑力一列同时显示体重占比。 */
+  .stage-rail .hud-tl { right: max(10px, env(safe-area-inset-right)); pointer-events: none; }
+  .hud-tl .hud-row { pointer-events: auto; }
+  .lens-panel {
+    align-self: center;
+    width: min(100%, 390px);
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 4px;
+    padding: 6px;
+  }
+  .lens-row { flex-direction: column; align-items: center; gap: 0; text-align: center; }
+  .lens-row span, .lens-row output {
+    font: 500 12px/16px var(--sans);
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+  #scene.drawer-open .lens-panel, #scene.onboarding-open .lens-panel { display: none; }
+}
+@media (max-width: 979px) and (max-height: 480px) {
+  .lens-panel { align-self: flex-start; width: min(42vw, 280px); grid-template-columns: 56fr 44fr; gap: 2px; padding: 2px; }
+  .lens-row span, .lens-row output { font: 500 11px/13px Arial, sans-serif; }
 }
 @media (max-width: 420px), (min-width: 980px) {
   .joystick-label { flex-direction: column; gap: 2px; padding: 4px 6px; }

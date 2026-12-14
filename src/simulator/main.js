@@ -44,6 +44,7 @@ import { createSound } from "./sound.js";
 import { createCelebrate } from "./ui/celebrate.js";
 import { createFeedback } from "./ui/feedback.js";
 import { createRail } from "./ui/rail.js";
+import { placeDragReadout } from "./ui/drag-readout.js";
 import { createChrome } from "./ui/chrome.js";
 import { assertSimulatorCatalog } from "./catalog-validation.js";
 import { createPolicyRuntime } from "./policy-runtime.js";
@@ -622,7 +623,6 @@ function applyDragForce() {
       dragState.appliedForce = shove.force;
       dragState.guardMode = 0;
       dragState.limited = false;
-      updateDragUi?.();
       return;
     }
   }
@@ -661,7 +661,6 @@ function applyDragForce() {
   // 读数显示"实际施加"的力（已经扣掉速度限幅与稳定性保护的衰减），不是手势想要的力。
   dragState.appliedForce = Math.hypot(dragWrench[0], dragWrench[1], dragWrench[2]);
   dragState.limited = dragForceOut.limiter < .999;
-  updateDragUi?.(); // 机器人被拽走时箭头要跟着零件，不能留在按下时的位置
 }
 
 /**
@@ -2244,7 +2243,7 @@ function installRobotDrag() {
   canvas.addEventListener("pointerup", (event) => { longPress.release(event.pointerId); });
   canvas.addEventListener("pointercancel", (event) => { longPress.release(event.pointerId); });
   const pointOnDragPlane = (target) => raycaster.ray.intersectPlane(dragPlane, target);
-  // 力值读数贴在箭头末端（参考站 PHYSICS 模式把"力有多大"直接写在画面上，而不是只给一根箭头）。
+  // 施力读数与箭头共用画布坐标。
   const readout = document.createElement("div");
   readout.className = "drag-readout";
   readout.hidden = true;
@@ -2272,11 +2271,11 @@ function installRobotDrag() {
     dragArrow.visible = appliedRatio > 0;
     const perWeight = dragState.weight > 0 ? applied / dragState.weight : 0;
     readout.innerHTML = `<b>${applied.toFixed(1)}</b> N<small>${perWeight.toFixed(2)}×${tr("体重")}${dragState.guardMode === 1 ? tr(" · 已收力") : dragState.guardMode === 2 ? tr(" · 倒地") : dragState.limited ? tr(" · 限速") : ""}</small>`;
+    readout.hidden = ratio <= 0;
+    if (readout.hidden) return;
     const bounds = canvas.getBoundingClientRect();
     tip.copy(dragGrabPoint).addScaledVector(dragDirection, arrowLength).project(view.camera);
-    readout.style.left = `${(tip.x * .5 + .5) * bounds.width}px`;
-    readout.style.top = `${(-tip.y * .5 + .5) * bounds.height}px`;
-    readout.hidden = ratio <= 0;
+    placeDragReadout(readout, bounds, tip);
   };
   // 被抓零件 → MuJoCo body id：沿节点树往上找最近的具名连杆（bodyNodes 以 MJCF body 名做键）。
   const robotBodyIdOf = (object) => {
@@ -2334,7 +2333,6 @@ function installRobotDrag() {
     robotDrag.pixels = Math.hypot(event.clientX - robotDrag.screenX, event.clientY - robotDrag.screenY);
     trackGestureSpeed(event);
     maybeShove();
-    updateDragUi();
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
@@ -2492,6 +2490,8 @@ function renderFrame(timestamp) {
     }
   }
   view.orbit.update();
+  // 拖拽读数按渲染帧更新，每帧只测量一次文字宽度。
+  if (robotDrag) updateDragUi?.();
   lens.update();
   view.render(now, simulation.running);
   renderFrameHandle = requestAnimationFrame(renderFrame);
@@ -2712,25 +2712,34 @@ document.addEventListener("onboarding:layout", (event) => {
 function syncStageInset() {
   let px = 0;
   let py = 0;
+  let zoom = 1;
   if (!libMedia.matches) {
     const drawer = $("setupDrawer");
     const sheetOpen = activeLib !== null && !drawer.hidden;
     const landscape = matchMedia("(max-height: 480px)").matches;
-    // 动作模式画布从顶栏下方开始，避免在投影偏移中重复计算这段高度。
-    const top = topBar.getBoundingClientRect().bottom + (landscape ? 12 : 44) + guideInset
-      - $("trackerViewport").getBoundingClientRect().top;
     if (sheetOpen && landscape) {
       // 横屏抽屉贴右侧：按宽度让出舞台。
       px = drawer.offsetWidth;
-    } else {
-      const bottom = sheetOpen
-        ? drawer.offsetHeight
-        : landscape ? 12 : $("setupTabs").offsetHeight + (document.querySelector(".virtual-joystick")?.offsetHeight ?? 0) + 54;
-      py = Math.max(0, Math.round(bottom - top));
+    } else if (!landscape) {
+      // 动作模式画布从顶栏下方开始，按画布坐标计算可见区域。
+      const viewport = $("trackerViewport").getBoundingClientRect();
+      const controlsBottom = guideOpen ? topBar.getBoundingClientRect().bottom + guideInset + 10 : $("start").getBoundingClientRect().bottom;
+      const lensBottom = $("lensPanel").getBoundingClientRect().bottom;
+      const top = Math.max(controlsBottom, lensBottom) - viewport.top;
+      const tabs = $("setupTabs").offsetHeight;
+      const lensButton = $("hudLens").getBoundingClientRect();
+      const bottom = sheetOpen ? drawer.offsetHeight + tabs
+        : lensButton.height ? viewport.bottom - lensButton.top : tabs + $("leftJoystick").offsetHeight + 8;
+      py = Math.round(bottom - top);
+      // 短竖屏开启透镜时，为默认站姿预留约三分之一画布高度。
+      if (lensBottom) {
+        const height = viewport.height;
+        if (height) zoom = Math.min(1, Math.max(0.5, (height - top - bottom) / (height / 3)));
+      }
     }
   }
   document.documentElement.style.setProperty("--rail-w", "0px");
-  view?.setStageInset?.(px, py);
+  view?.setStageInset?.(px, py, zoom);
 }
 
 const layoutChrome = chrome.layout;
@@ -3001,6 +3010,7 @@ new ResizeObserver(() => {
   syncStageInset();
 }).observe($("setupTabs"));
 // 物理透镜按钮位于摇杆上方，按实测高度定位。
+new ResizeObserver(syncStageInset).observe($("lensPanel"));
 const joystickProbe = document.querySelector(".virtual-joystick");
 const syncJoystickHeight = () => {
   document.documentElement.style.setProperty("--joy-h", `${joystickProbe?.offsetHeight ?? 0}px`);
