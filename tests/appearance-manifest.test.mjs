@@ -58,7 +58,11 @@ test("零件覆盖只引用真实存在的连杆名", () => {
   } catch {
     return;
   }
-  const links = new Set(Object.values(profile.robots.origo.groups).flat().map((name) => name.toLowerCase()));
+  // 兄弟仓库在 38f6476「统一 RoboRigo 命名」后把机器人 key 从 origo 改成了 roborigo：
+  // 两个 key 都接受，找不到对应机型就跳过（只有本仓库时这条本就不跑）。
+  const robot = profile.robots?.origo ?? profile.robots?.roborigo;
+  if (!robot?.groups) return;
+  const links = new Set(Object.values(robot.groups).flat().map((name) => name.toLowerCase()));
   if (links.size === 0) return;
   for (const skin of manifest.skins) {
     for (const link of Object.keys(skin.parts || {})) {
