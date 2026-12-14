@@ -25,6 +25,8 @@
     <link rel="preload" as="fetch" href="/asset-sizes.json" crossorigin />
     <link rel="stylesheet" href="/src/simulator/style.css" />
     <title>Simulator</title>
+    <!-- boot-prefetch-manifest：finalize-space-build 会在这一行之后注入 __bootPackage 与 LFS preconnect；
+         删掉这条标记会让 Space 构建静默失去启动预取清单。 -->
     <script>
       // 首屏与主程序使用同一主题偏好，避免暗色刷新时闪回浅色。
       try {
@@ -64,7 +66,7 @@
             var scene = row && row[0] === robot ? row[1] : pkg.robots[robot];
             if (scene && pkg.files[scene]) paths = paths.concat(pkg.files[scene]);
           }
-          var store = caches.open("origo-assets-v2");
+          var store = caches.open("__ASSET_CACHE_NAME__");
           var registry = (window.__assetPrefetch = window.__assetPrefetch || {});
           paths.forEach(function (path) {
             var url = new URL(path, document.baseURI).href;

@@ -302,17 +302,23 @@ async function injectBootHints() {
     console.log("[build] 启动清单已在产物里，跳过注入");
     return;
   }
-  const marker = /<script>(\s*\/\/ 首屏先落定主题)/;
-  if (!marker.test(html)) {
-    console.log("[build] 未找到内联预取脚本，跳过启动清单注入");
-    return;
+  // 标记由 index.html 显式提供，不再猜内联脚本上方那句话的文案：
+  // 之前匹配的注释被改写后这里静默跳过，Space 的 __bootPackage 一直没注入
+  // （预取只剩 mujoco wasm）。
+  const marker = "<!-- boot-prefetch-manifest";
+  const markerAt = html.indexOf(marker);
+  if (markerAt === -1) {
+    throw new Error("未找到 boot-prefetch-manifest 标记：Space 构建会失去 __bootPackage，拒绝静默降级");
   }
+  const markerEnd = html.indexOf("-->", markerAt);
+  if (markerEnd === -1) throw new Error("boot-prefetch-manifest 标记缺少结束 -->");
+  const insertAt = markerEnd + 3;
   const hints = [
     `<!-- LFS 资产 302 跳转的跨源 CDN：连接建立挪到 HTML 解析期，与 302 往返并行（实测省 ~459 ms）。 -->`,
     `<link rel="preconnect" href="${LFS_CDN_ORIGIN}" crossorigin />`,
     `<script>window.__bootPackage = ${JSON.stringify(manifest)};</script>`,
   ].join("\n    ");
-  await writeFile(rootEntry, html.replace(marker, (match, tail) => `${hints}\n    <script>${tail}`));
+  await writeFile(rootEntry, `${html.slice(0, insertAt)}\n    ${hints}${html.slice(insertAt)}`);
   const count = Object.values(files).reduce((sum, list) => sum + list.length, 0);
   const inlineBytes = Object.values(inline).reduce((sum, value) => sum + Math.ceil((value.length * 3) / 4), 0);
   console.log(`[build] 启动预取清单：${Object.keys(files).length} 个场景 / ${count} 个文件，preconnect ${LFS_CDN_ORIGIN}；小文件内联 ${Object.keys(inline).length} 个 / ${(inlineBytes / 1024).toFixed(1)} KB`);

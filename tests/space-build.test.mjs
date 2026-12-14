@@ -89,3 +89,22 @@ test("Space 入口引用的打包资源均存在", options, () => {
   assert.equal(assetDirs.includes("docs"), false);
   assert.equal(readdirSync(new URL("assets/", output)).some((file) => file.endsWith(".wasm")), false);
 });
+
+test("启动预取标记稳定存在（防止注释文案漂移后静默跳过）", () => {
+  // finalize-space-build 之前靠匹配内联脚本上方的一句注释找注入点，文案一改就静默跳过，
+  // Space 的 __bootPackage 长期缺失。现在两边都锚在这个显式标记上。
+  const html = readFileSync(new URL("index.html", root), "utf8");
+  const finalize = readFileSync(new URL("scripts/finalize-space-build.mjs", root), "utf8");
+  assert.match(html, /<!-- boot-prefetch-manifest/);
+  assert.match(finalize, /boot-prefetch-manifest/);
+  assert.doesNotMatch(finalize, /首屏先落定主题/);
+});
+
+test("Space 产物注入了启动预取清单", options, () => {
+  const html = read("index.html");
+  assert.match(html, /window\.__bootPackage = \{/);
+  assert.match(html, /rel="preconnect" href="https:\/\/us\.aws\.cdn\.hf\.co"/);
+  // 默认机型（m1Edu）的场景文件应出现在清单里，且 wasm 永远预取。
+  assert.match(html, /"robot\/m1_edu\/m1_edu.xml"/);
+  assert.match(html, /"wasm\/mujoco\.wasm\.gz"/);
+});

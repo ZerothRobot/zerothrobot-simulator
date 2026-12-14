@@ -1,6 +1,8 @@
 import { defineConfig } from "vite";
+import { assetCacheNamePlugin } from "./scripts/lib/vite-asset-cache-name.mjs";
 
 export default defineConfig({
+  plugins: [assetCacheNamePlugin()],
   // 部署到子路径时通过 BASE_URL 覆盖，例如 BASE_URL=/origo-web/ npm run build。
   base: process.env.BASE_URL || "/",
   server: {

@@ -8,7 +8,10 @@
 
 export const ASSET_CACHE_VERSION = 3;
 const CACHE_PREFIX = "origo-assets-";
-const CACHE_NAME = `${CACHE_PREFIX}v${ASSET_CACHE_VERSION}`;
+// 启动预取（index.html 的内联脚本）与主程序必须写/读同一个缓存名：
+// 这个名字由 Vite 插件在构建/开发时注入 HTML（见 scripts/lib/vite-asset-cache-name.mjs），
+// 不再在 HTML 里手写版本号，避免 bump 版本后两边对不上。
+export const ASSET_CACHE_NAME = `${CACHE_PREFIX}v${ASSET_CACHE_VERSION}`;
 
 // HF 大文件走 LFS/CDN，部分网络（如大陆）会连接建立但 body 停摆。
 // 单请求超时 + 同源重试 + hf-mirror 回退，避免启动进度无限卡 0%。
@@ -65,7 +68,7 @@ export async function purgeOldAssetCaches() {
   try {
     const keys = await storage.keys();
     await Promise.all(keys
-      .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+      .filter((key) => key.startsWith(CACHE_PREFIX) && key !== ASSET_CACHE_NAME)
       .map((key) => storage.delete(key)));
   } catch {
     // 清理失败不影响本次加载。
@@ -86,7 +89,7 @@ export function prefetchAsset(url) {
       let cache = null;
       if (storage) {
         try {
-          cache = await storage.open(CACHE_NAME);
+          cache = await storage.open(ASSET_CACHE_NAME);
           const hit = await cache.match(url);
           if (hit) return hit;
         } catch {
@@ -150,7 +153,7 @@ export async function cachedFetch(url, init) {
   }
   let cache;
   try {
-    cache = await storage.open(CACHE_NAME);
+    cache = await storage.open(ASSET_CACHE_NAME);
     const hit = await cache.match(request);
     if (hit) return hit;
   } catch {
