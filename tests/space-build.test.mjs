@@ -39,11 +39,30 @@ test("Space 产物以 Simulator 为唯一页面入口", options, () => {
   assert.equal(exists("wasm/ort-wasm-simd-threaded.wasm.gz"), true);
 });
 
-test("Space 产物带中文字体分片", options, () => {
-  const directory = new URL("fonts/sarasa/", output);
-  assert.equal(exists("fonts/sarasa"), true);
-  const chunks = readdirSync(directory).filter((name) => name.endsWith(".woff2"));
-  assert.ok(chunks.length > 0, "缺中文字体分片");
+test("Space 产物带动态品牌资源与 Git LFS 规则", options, () => {
+  assert.equal(exists("brand/zeroth-mark-cyan.png"), true, "缺运行时加载的青色公司 Logo");
+  const attributes = read(".gitattributes");
+  for (const pattern of ["*.onnx", "*.gz", "*.STL", "*.bin"]) {
+    assert.ok(attributes.includes(`${pattern} filter=lfs`), `缺 ${pattern} 的 LFS 规则`);
+  }
+});
+
+test("Space 产物带自托管字体（全部内联）", options, () => {
+  // HF 的 pre-receive 钩子拒收非 LFS 的二进制文件：十一套字面都以 base64 内联进一份
+  // fonts/fonts.css（见 scripts/finalize-space-build.mjs），产物里不再有 woff2 文件。
+  const css = read("fonts/fonts.css");
+  for (const family of ["Doto", "Google Sans Flex", "IBM Plex Mono", "Fusion Pixel 12px", "Fusion Pixel 12px Mono", "Fusion Pixel 10px", "Noto Sans SC"]) {
+    assert.match(css, new RegExp(`font-family:\\s*"?${family}"?`), `缺 ${family}`);
+  }
+  assert.equal((css.match(/data:font\/woff2;base64,/g) || []).length, 11, "十一套字面都应内联 woff2");
+  for (const weight of ["100 900", "400 900", "400 500", "400", "500", "600", "700 800"]) {
+    assert.match(css, new RegExp(`font-weight:${weight}`), `缺字重 ${weight}`);
+  }
+  assert.equal(exists("fonts/doto/doto-latin-variable.woff2"), false, "woff2 本体不应留在产物里");
+  assert.equal(exists("fonts/noto-sans-sc/fonts-cjk.css"), false, "旧的汉字字体 CSS 已改名");
+  // 主 CSS 里的 @font-face 已被剥掉，页面只从 fonts/fonts.css 拿字体。
+  const mainCss = readdirSync(new URL("assets/", output)).find((file) => file.endsWith(".css"));
+  assert.doesNotMatch(read(`assets/${mainCss}`), /@font-face/, "主 CSS 不应再带字体声明");
 });
 
 test("Space 产物带足球场贴图", options, () => {
@@ -69,4 +88,23 @@ test("Space 入口引用的打包资源均存在", options, () => {
   const assetDirs = readdirSync(output);
   assert.equal(assetDirs.includes("docs"), false);
   assert.equal(readdirSync(new URL("assets/", output)).some((file) => file.endsWith(".wasm")), false);
+});
+
+test("启动预取标记稳定存在（防止注释文案漂移后静默跳过）", () => {
+  // finalize-space-build 之前靠匹配内联脚本上方的一句注释找注入点，文案一改就静默跳过，
+  // Space 的 __bootPackage 长期缺失。现在两边都锚在这个显式标记上。
+  const html = readFileSync(new URL("index.html", root), "utf8");
+  const finalize = readFileSync(new URL("scripts/finalize-space-build.mjs", root), "utf8");
+  assert.match(html, /<!-- boot-prefetch-manifest/);
+  assert.match(finalize, /boot-prefetch-manifest/);
+  assert.doesNotMatch(finalize, /首屏先落定主题/);
+});
+
+test("Space 产物注入了启动预取清单", options, () => {
+  const html = read("index.html");
+  assert.match(html, /window\.__bootPackage = \{/);
+  assert.match(html, /rel="preconnect" href="https:\/\/us\.aws\.cdn\.hf\.co"/);
+  // 默认机型（m1Edu）的场景文件应出现在清单里，且 wasm 永远预取。
+  assert.match(html, /"robot\/m1_edu\/m1_edu.xml"/);
+  assert.match(html, /"wasm\/mujoco\.wasm\.gz"/);
 });

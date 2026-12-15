@@ -17,6 +17,18 @@
 
 import * as THREE from "three";
 
+const RULE_TEXTURE_CACHE = new Map();
+
+function ruleTexture(src) {
+  if (!RULE_TEXTURE_CACHE.has(src)) {
+    const texture = new THREE.TextureLoader().load(src);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    RULE_TEXTURE_CACHE.set(src, texture);
+  }
+  return RULE_TEXTURE_CACHE.get(src);
+}
+
 const RULE_CAP_STEPS = [2, 4, 8, 16];
 
 function capFor(count) {
@@ -31,12 +43,15 @@ function fragmentDeclaration(caps) {
 #define RULE_BLOCKS ${caps.blocks}
 #define RULE_REGIONS ${caps.regions}
 #define RULE_DECALS ${caps.decals}
+#define RULE_TEXTURES ${caps.textures}
 
 varying vec3 vRuleLocal;
 
 uniform vec3 uRuleLow;
 uniform vec3 uRuleSpan;
 uniform vec3 uRuleBase;
+// x=local roughness, y=local metalness, z=local PBR enabled.
+uniform vec3 uRuleFinish;
 
 uniform int uBlockCount;
 uniform int uBlockAxis[RULE_BLOCKS];
@@ -61,6 +76,14 @@ uniform vec2 uDecalRadius[RULE_DECALS];
 uniform vec3 uDecalFace[RULE_DECALS];
 uniform vec3 uDecalColor[RULE_DECALS];
 
+uniform int uTextureCount;
+uniform sampler2D uTextureMap;
+uniform int uTextureAxis[RULE_TEXTURES];
+uniform int uTextureU[RULE_TEXTURES];
+uniform int uTextureV[RULE_TEXTURES];
+uniform vec2 uTextureFace[RULE_TEXTURES];
+uniform vec4 uTextureRect[RULE_TEXTURES];
+
 float ruleAxis(vec3 value, int axis) {
   return axis == 0 ? value.x : axis == 1 ? value.y : value.z;
 }
@@ -73,6 +96,27 @@ const FRAGMENT_BODY = `
   vec3 ruleNormalized = (vRuleLocal - uRuleLow) / uRuleSpan - 0.5;
   bool ruleHit = false;
 
+  // Blend the image into the chest diffuse without adding geometry.
+  for (int i = 0; i < RULE_TEXTURES; i++) {
+    if (!ruleHit && i < uTextureCount) {
+      vec2 face = uTextureFace[i];
+      if (abs(ruleAxis(vRuleLocal, uTextureAxis[i]) - face.x) <= face.y) {
+        vec4 rect = uTextureRect[i];
+        vec2 uv = vec2(
+          (ruleAxis(vRuleLocal, uTextureU[i]) - rect.x) / rect.z + 0.5,
+          (ruleAxis(vRuleLocal, uTextureV[i]) - rect.y) / rect.w + 0.5
+        );
+        if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+          vec4 mark = texture2D(uTextureMap, uv);
+          if (mark.a > 0.001) {
+            ruleColor = mix(ruleColor, mark.rgb, mark.a);
+            ruleHit = true;
+          }
+        }
+      }
+    }
+  }
+
   for (int i = 0; i < RULE_DECALS; i++) {
     if (!ruleHit && i < uDecalCount) {
       vec3 face = uDecalFace[i];
@@ -82,6 +126,11 @@ const FRAGMENT_BODY = `
         int shape = uDecalShape[i];
         if (shape == 2) {
           if (abs(du) <= 1.0 && abs(dv) <= 1.0) { ruleColor = uDecalColor[i]; ruleHit = true; }
+        } else if (shape == 3) {
+          float radius = 0.36;
+          vec2 q = abs(vec2(du, dv)) - vec2(1.0 - radius);
+          float rounded = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+          if (rounded <= 0.0) { ruleColor = uDecalColor[i]; ruleHit = true; }
         } else {
           float distance = sqrt(du * du + dv * dv);
           if (shape == 1) {
@@ -140,6 +189,7 @@ function emptyUniforms(caps) {
     uRuleLow: { value: new THREE.Vector3() },
     uRuleSpan: { value: new THREE.Vector3(1, 1, 1) },
     uRuleBase: { value: new THREE.Vector3(0.5, 0.5, 0.5) },
+    uRuleFinish: { value: new THREE.Vector3() },
 
     uBlockCount: { value: 0 },
     uBlockAxis: { value: filled(caps.blocks, () => 2) },
@@ -163,6 +213,14 @@ function emptyUniforms(caps) {
     uDecalRadius: { value: filled(caps.decals, () => new THREE.Vector2(1, 1)) },
     uDecalFace: { value: filled(caps.decals, () => new THREE.Vector3(0, 1, 0)) },
     uDecalColor: { value: filled(caps.decals, () => new THREE.Vector3()) },
+
+    uTextureCount: { value: 0 },
+    uTextureMap: { value: null },
+    uTextureAxis: { value: filled(caps.textures, () => 0) },
+    uTextureU: { value: filled(caps.textures, () => 1) },
+    uTextureV: { value: filled(caps.textures, () => 2) },
+    uTextureFace: { value: filled(caps.textures, () => new THREE.Vector2()) },
+    uTextureRect: { value: filled(caps.textures, () => new THREE.Vector4(0, 0, 1, 1)) },
   };
 }
 
@@ -171,6 +229,7 @@ function applyUniforms(uniforms, data) {
   uniforms.uRuleLow.value.set(data.low[0], data.low[1], data.low[2]);
   uniforms.uRuleSpan.value.set(data.span[0], data.span[1], data.span[2]);
   setColor(uniforms.uRuleBase.value, data.base);
+  uniforms.uRuleFinish.value.set(data.finish?.roughness ?? 0, data.finish?.metalness ?? 0, data.finish ? 1 : 0);
 
   uniforms.uBlockCount.value = data.blocks.length;
   data.blocks.forEach((block, index) => {
@@ -200,6 +259,17 @@ function applyUniforms(uniforms, data) {
     uniforms.uDecalFace.value[index].set(decal.face, decal.depth, decal.inner);
     setColor(uniforms.uDecalColor.value[index], decal.color);
   });
+
+  const textures = data.textures || [];
+  uniforms.uTextureCount.value = Math.min(1, textures.length);
+  textures.forEach((texture, index) => {
+    if (index === 0) uniforms.uTextureMap.value = ruleTexture(texture.src);
+    uniforms.uTextureAxis.value[index] = texture.axis;
+    uniforms.uTextureU.value[index] = texture.u;
+    uniforms.uTextureV.value[index] = texture.v;
+    uniforms.uTextureFace.value[index].set(texture.face, texture.depth);
+    uniforms.uTextureRect.value[index].set(texture.center[0], texture.center[1], texture.size[0], texture.size[1]);
+  });
 }
 
 /**
@@ -208,37 +278,63 @@ function applyUniforms(uniforms, data) {
  * @param {object} data shaderUniforms(paint) 的结果
  * @param {THREE.Material|null} reuse 上一次的材质
  */
-export function ruleMaterial(data, reuse = null) {
+// 按 MJCF material 名给的 PBR 档位：外壳哑光、关节/结构件偏金属、黑色件带一点清漆感。
+// 之前所有零件共用 roughness .62 / metalness .12，机器人整体像一层塑料壳。
+export const PBR_ROLES = {
+  metal: { roughness: .34, metalness: .82 },
+  white: { roughness: .4, metalness: .06 },
+  gray: { roughness: .46, metalness: .26 },
+  black: { roughness: .36, metalness: .48 },
+};
+export const PBR_DEFAULT = { roughness: .48, metalness: .16 };
+export const pbrFor = (role) => PBR_ROLES[role] || PBR_DEFAULT;
+
+// 在色调映射之前为机身补光，按分区着色后的底色计算，保留材质间的明暗差异。
+export function applyRobotLighting(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>",
+    `outgoingLight += 0.32 * totalDiffuse + 0.12 * diffuseColor.rgb;
+    #include <opaque_fragment>`);
+}
+
+export function ruleMaterial(data, reuse = null, role = null) {
   const caps = {
     blocks: capFor(data.blocks.length),
     regions: capFor(data.regions.length),
     decals: capFor(data.decals.length),
+    textures: capFor(data.textures?.length || 0),
   };
-  const key = `appearance-rules-v1:${caps.blocks}:${caps.regions}:${caps.decals}`;
+  const key = `appearance-rules-v2:${caps.blocks}:${caps.regions}:${caps.decals}:${caps.textures}`;
 
   if (reuse?.userData?.ruleKey === key) {
     // 容量没变：uniform 对象被 program 直接引用着，就地改值即可，不重编译。
     applyUniforms(reuse.userData.uniforms, data);
+    const next = pbrFor(role);
+    reuse.roughness = next.roughness;
+    reuse.metalness = next.metalness;
     return reuse;
   }
 
   const uniforms = emptyUniforms(caps);
   applyUniforms(uniforms, data);
 
+  const pbr = pbrFor(role);
   const material = new THREE.MeshStandardMaterial({
-    color: 0xffffff, roughness: .62, metalness: .12, flatShading: true,
+    color: 0xffffff, roughness: pbr.roughness, metalness: pbr.metalness,
   });
   material.userData.ruleKey = key;
   material.userData.uniforms = uniforms;
   material.customProgramCacheKey = () => key;
   material.onBeforeCompile = (shader) => {
+    applyRobotLighting(shader);
     Object.assign(shader.uniforms, material.userData.uniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${VERTEX_DECLARATION}`)
       .replace("#include <begin_vertex>", VERTEX_BODY);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\n${fragmentDeclaration(caps)}`)
-      .replace("#include <color_fragment>", FRAGMENT_BODY);
+      .replace("#include <color_fragment>", FRAGMENT_BODY)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nif (uRuleFinish.z > 0.5 && ruleHit) roughnessFactor = uRuleFinish.x;`)
+      .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\nif (uRuleFinish.z > 0.5 && ruleHit) metalnessFactor = uRuleFinish.y;`);
   };
   return material;
 }

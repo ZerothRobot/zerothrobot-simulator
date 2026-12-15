@@ -1,0 +1,46 @@
+/* ==========================================================================
+   英文态版式
+   英文标签普遍比中文长一倍多：中文排得下的地方，英文会把标题挤折行、把读数截断、
+   把页签挤出面板。这里只收紧英文（<html lang> 由 i18n.js 写），不动中文版式。
+   ========================================================================== */
+
+/* 任务卡：标题降一档字号、机型行允许折行（中文是截断）、右栏读数降 1px，左栏才够宽。 */
+html[lang="en"] .task-name { font-size: clamp(1.3rem, 1.75vw, 1.75rem); letter-spacing: -.02em; }
+html[lang="en"] .task-model { white-space: normal; }
+html[lang="en"] .task-stats dd { font-size: 12px; }
+/* 英文眉标（策略类型 + 任务名）比中文长一倍：中文排一行的内容，英文要两行。
+   眉标是 flex 布局，"类型"与"任务名"是两个 flex 项，窄栏里各自收缩，任务名会折成三行；
+   英文态改成行内流式排版，两段连着折行，正好是 "POLICY VELOCITY / COMMAND CONTROL" 两行。 */
+html[lang="en"] .task-kicker { display: block; }
+html[lang="en"] .task-kicker output { margin-left: .6em; }
+
+/* 展示体两种语言的字号各定各的：
+   英文的拉丁字母走 Doto，任何字号都清晰，按英文的长度定档；
+   中文的汉字走缝合像素，只有原生字号的整数倍才清晰（非整数倍时点阵的横竖粗细不匀），
+   所以中文标题按 24 / 36px 定档。窄屏矮屏（横屏两行条 / 矮竖屏）放不下 24px 的标题，
+   responsive.css 里把那一档改成 20px（缝合像素 10px 的 2×）。 */
+html[lang="en"] .onboarding h2 { font-size: 20px; }
+html[lang="en"] .boot-terminal strong { font-size: 30px; }
+html[lang="en"] .goal-banner strong { font-size: clamp(2.6rem, 10vmin, 5rem); letter-spacing: .02em; }
+html[lang="zh-CN"] .task-name { font-size: 24px; }
+html[lang="zh-CN"] .boot-terminal strong { font-size: 36px; }
+html[lang="zh-CN"] .ch-result-title { font-size: 24px; }
+/* round() 把随视口缩放的字号吸附到 12px 的整数倍；不支持的浏览器忽略这一行，用上一条的基础值。 */
+html[lang="zh-CN"] .goal-banner strong { font-size: clamp(3rem, round(10vmin, 12px), 6rem); }
+@media (max-width: 560px) {
+  html[lang="zh-CN"] .boot-terminal strong { font-size: 24px; }
+}
+@media (min-width: 980px), (max-width: 979px) and (min-height: 701px) {
+  html[lang="zh-CN"] .onboarding h2 { font-size: 24px; }
+}
+
+/* 英文纵向标签在展开和收起时共用相同宽度，面板内容区保持 280px。 */
+@media (min-width: 980px) {
+  html[lang="en"] .dock { width: 376px; }
+  html[lang="en"] .dock.collapsed { width: 88px; }
+  html[lang="en"] .dock .panel-tabs { flex-basis: 88px; width: 88px; }
+  html[lang="en"] .dock .panel-tabs button { width: 100%; letter-spacing: 0; }
+}
+@media (min-width: 1280px) and (max-width: 1400px) {
+  html[lang="en"] .task-stats dd { max-width: 180px; }
+}

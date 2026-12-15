@@ -1,0 +1,89 @@
+/* ==========================================================================
+   左上机型列表
+   ========================================================================== */
+
+.robot-rail { width: 248px; }
+.rail-switch { counter-reset: rail; display: grid; }
+
+/* 机型行：官网"01–05 点阵编号 + 发丝线"的列表。编号由 CSS 计数器生成，不动 DOM。 */
+.rail-switch .rail-item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  color: var(--text-dim);
+  column-gap: 12px;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  padding: 7px 12px;
+  text-align: left;
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease), padding var(--dur-2) var(--ease);
+  width: 100%;
+}
+.rail-switch .rail-item + .rail-item { border-top: 1px solid var(--hair); }
+.rail-switch .rail-item::before {
+  color: var(--text-faint);
+  content: counter(rail, decimal-leading-zero);
+  counter-increment: rail;
+  font: 900 12px/12px var(--mono);
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+.rail-switch .rail-item b { color: inherit; font: 700 20px/22px var(--display-10); grid-column: 2; }
+.rail-switch .rail-item i { color: var(--text-faint); font: 400 12px/14px var(--mono); font-style: normal; grid-column: 2; white-space: nowrap; }
+.rail-switch .rail-item:hover { background: var(--raised); color: var(--text); }
+.rail-switch .rail-item.sel {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--text);
+  padding-left: 18px;
+}
+.rail-switch .rail-item.sel::before { color: var(--accent); }
+.rail-switch .rail-item.sel b { font-family: var(--display); font-size: 24px; font-weight: 900; }
+.rail-switch .rail-item.sel i { color: var(--text-dim); }
+
+/* 桌面左上区域由机型列表、记分牌和透镜读数组成。 */
+.stage-rail { display: contents; }
+@media (min-width: 980px) {
+  .stage-rail {
+    position: absolute;
+    z-index: 4;
+    top: 92px;
+    left: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    pointer-events: none;
+  }
+  .stage-rail > * { pointer-events: auto; }
+  .stage-rail .hud-tl { position: static; }
+  .robot-rail {
+    background: color-mix(in srgb, var(--panel-flat) 92%, transparent);
+    border: 1px solid var(--hair);
+    border-radius: var(--radius);
+    padding: 6px;
+  }
+  .rail-switch .rail-item i { color: var(--text-dim); }
+}
+
+@media (min-width: 980px) and (max-width: 1199px), (min-width: 980px) and (max-height: 850px) {
+  .stage-rail { top: 82px; left: 16px; width: min(350px, 33vw); gap: 8px; }
+  .robot-rail { width: 100%; padding: 4px; }
+  .rail-switch .rail-item i, .rail-switch .rail-item::before { display: none; }
+  .rail-switch { grid-template-columns: repeat(3, 1fr); gap: 3px; }
+  .rail-switch .rail-item, .rail-switch .rail-item.sel {
+    display: flex; justify-content: center; border: 0; padding: 0 3px; min-height: 36px; border-radius: var(--radius-sm);
+  }
+  .rail-switch .rail-item + .rail-item { border: 0; }
+  .rail-switch .rail-item b, .rail-switch .rail-item.sel b { font: 650 13px/18px var(--sans); }
+  .rail-switch .rail-item.sel { background: var(--accent-fill); color: var(--accent-ink); }
+}
+@media (min-width: 2560px) and (min-height: 1200px) {
+  .stage-rail, .top-bar, .transport, .dock { zoom: 1.25; }
+}
+@media (min-width: 3400px) and (min-height: 1700px) {
+  .stage-rail, .top-bar, .transport, .dock { zoom: 1.5; }
+}

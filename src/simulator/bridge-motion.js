@@ -11,6 +11,9 @@
  *      ref_root_linear_velocity 10 帧 ×  3  偏移 +1..+10
  */
 
+
+import { tr } from "./i18n.js";
+
 export const BRIDGE_MOTION_JOINT_COUNT = 21;
 export const BRIDGE_MOTION_FPS = 50;
 export const BRIDGE_MOTION_FUTURE = 10;
@@ -28,7 +31,7 @@ export const BRIDGE_MOTION_GOAL_INPUTS = [
 export function parseBridgeMotion(source) {
   const data = typeof source === "string" ? JSON.parse(source) : source;
   if (data?.version !== 1 || data.robot !== "bridge" || data.fps !== BRIDGE_MOTION_FPS) {
-    throw new Error("Mini3 动作资产版本或机器人配置无效");
+    throw new Error(tr("Mini3 动作资产版本或机器人配置无效"));
   }
   const frames = data.frames;
   const need = {
@@ -40,7 +43,7 @@ export function parseBridgeMotion(source) {
   };
   for (const [key, size] of Object.entries(need)) {
     if (!Array.isArray(data[key]) || data[key].length !== size) {
-      throw new Error(`Mini3 动作资产 ${key} 长度不符：${data[key]?.length} / ${size}`);
+      throw new Error(tr("Mini3 动作资产 {0} 长度不符：{1} / {2}", key, data[key]?.length, size));
     }
   }
   // 文件里存的是 [x, y, z, w]（ROS 习惯），契约的 ref_root_orientation 要 wxyz。

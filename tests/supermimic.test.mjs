@@ -122,3 +122,24 @@ test("直接读取 gzip 轨迹资产时返回解压后的 JSON", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("gzip 内容异常时不回退到 Space 未发布的原始文件", async () => {
+  const requested = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    requested.push(String(url));
+    if (String(url).endsWith(".gz")) {
+      return new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { "content-type": "application/gzip" },
+      });
+    }
+    return new Response(new Uint8Array([8, 8]), { status: 200 });
+  };
+  try {
+    await assert.rejects(fetchBinary("/policies/test/corrupt-int8.onnx"));
+    assert.ok(requested.every((url) => url.endsWith(".gz")), "不应继续请求原始 .onnx");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

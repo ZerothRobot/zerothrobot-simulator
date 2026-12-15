@@ -1,0 +1,229 @@
+/* ==========================================================================
+   底部主控条 + 四角 HUD
+   ========================================================================== */
+
+.transport {
+  align-items: center;
+  background: var(--panel-bottom);
+  border-color: var(--hair-strong);
+  border-radius: var(--radius-pill);
+  bottom: 22px;
+  display: flex;
+  gap: 6px;
+  left: 0;
+  margin: 0 auto;
+  padding: 7px;
+  position: absolute;
+  right: 0;
+  width: fit-content;
+  z-index: 5;
+  /* 品牌版使用干净纸面与轻阴影，不叠加玻璃高光。 */
+  box-shadow: var(--shadow);
+}
+.transport[hidden] { display: none; }
+.transport .hud { position: static; }
+.transport .hud-pill {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--text-faint);
+  font: 500 12px/12px var(--mono);
+  gap: 6px;
+  letter-spacing: 1px;
+  padding: 0 10px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.transport .hud-pill output { color: var(--text); font: inherit; }
+.transport .hud-pill select { border: 0; color: var(--text); font: inherit; padding: .2rem .1rem; }
+.transport .hud-br { border-left: 1px solid var(--hair); margin-left: 4px; padding-left: 14px; }
+.lens-toggle { cursor: pointer; }
+.lens-toggle svg { flex: 0 0 auto; }
+/* 透镜是开关按钮，不是一条读数：桌面主控条里与「暂停 / 复位」同高、同圆角、同字。
+   之前它吃的是 .hud-pill 的读数样式（无底、无高、等宽大写），于是在一排按钮中间
+   变成一条 16px 的扁条。这里只改几何与字，配色仍沿用下面按下/悬停的规则。 */
+.transport .lens-toggle {
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  flex: 0 0 auto;
+  font: 500 12px/14px var(--sans);
+  gap: 6px;
+  height: 38px;
+  letter-spacing: 0;
+  padding: 0 14px;
+  text-transform: none;
+}
+.transport .lens-toggle:hover:not([aria-pressed="true"]) { background: var(--raised); color: var(--text); }
+.transport .lens-toggle[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.stage > .hud-br .lens-toggle[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.transport > #start {
+  border-radius: var(--radius-sm);
+  font: 700 12px/14px var(--sans);
+  height: 38px;
+  min-width: 84px;
+  padding: 0 20px;
+}
+.transport .reset-action {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  color: var(--text-dim);
+  display: inline-flex;
+  font: 500 12px/14px var(--sans);
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+.transport .reset-action:hover:not(:disabled) { background: var(--raised); border-color: transparent; color: var(--text); }
+.transport .reset-action span[aria-hidden] { display: inline-flex; }
+
+/* ---------- HUD ---------- */
+.hud { display: flex; gap: 6px; position: absolute; z-index: 3; }
+.hud-tl { align-items: flex-start; flex-direction: column; }
+.hud-tr { gap: 6px; }
+.hud-br { bottom: calc(var(--dock-h, 0px) + var(--tabs-h, 0px) + var(--joy-h, 0px) + 12px); right: 12px; }
+.top-status .hud-tr { position: static; }
+
+.hud-pill {
+  align-items: center;
+  border-radius: var(--radius-pill);
+  display: flex;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 6px;
+  padding: .34rem .6rem;
+}
+.hud-pill output { color: var(--accent); font: 400 12px/14px var(--mono); }
+
+.hud-icon {
+  align-items: center;
+  background: var(--panel-flat);
+  border: 1px solid var(--hair-strong);
+  border-radius: 50%;
+  color: var(--text-dim);
+  display: inline-flex;
+  font-family: var(--px-10);
+  font-size: 20px;
+  height: 34px;
+  justify-content: center;
+  line-height: 20px;
+  padding: 0;
+  transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
+  width: 34px;
+}
+.hud-icon:hover { background: var(--raised-hover); border-color: var(--text-faint); color: var(--text); }
+.hud-icon[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* 语言切换：显示的是「对方语言」的名字（中文态 EN，英文态 中文），不是图标。 */
+.hud-icon.hud-lang { font: 700 12px/12px var(--sans); letter-spacing: 0px; }
+#hudTheme .theme-sun { display: none; }
+#hudTheme[aria-pressed="true"] .theme-moon { display: none; }
+#hudTheme[aria-pressed="true"] .theme-sun { display: block; }
+
+/* 透镜读数：它是在解释画面，不是面板——贴着画面放，数字用等宽、力学量用琥珀 */
+.lens-panel { border-radius: var(--radius); display: grid; gap: 3px; padding: 10px 14px; }
+.lens-panel[hidden] { display: none; }
+.lens-row { align-items: baseline; display: flex; gap: 16px; justify-content: space-between; }
+.lens-row span { color: var(--text-faint); font: 500 12px/16px var(--mono); letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
+.lens-row output { color: var(--phys); font: 500 12px/22px var(--mono); white-space: nowrap; }
+
+.top-status .clock { display: none; }
+
+/* 桌面策略分段按钮与动作选择共用主控条，当前策略由按下状态表示。 */
+.policy-switch {
+  display: flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--raised);
+  border: 1px solid var(--hair);
+}
+.policy-switch button, .motion-picker summary, .motion-list button {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--text-dim);
+  font: 600 12px/16px var(--sans);
+  padding: 0 14px;
+  cursor: pointer;
+  min-height: 34px;
+  white-space: nowrap;
+  border-radius: var(--radius-pill);
+}
+.policy-switch button:hover, .motion-list button:hover, .motion-picker summary:hover { background: var(--raised-hover); color: var(--text); }
+.policy-switch button[aria-pressed="true"], .motion-list button[aria-pressed="true"] {
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+}
+.motion-picker summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 10px;
+  list-style: none;
+  min-height: 38px;
+}
+.motion-picker summary > * { pointer-events: none; }
+.motion-picker summary::-webkit-details-marker { display: none; }
+.motion-picker summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: translateY(2px) rotate(-45deg);
+}
+.motion-picker[open] summary::after { transform: translateY(-2px) rotate(135deg); }
+.motion-picker[open] summary { background: var(--accent-soft); color: var(--accent); }
+.motion-picker strong { max-width: 150px; text-overflow: ellipsis; overflow: hidden; }
+.motion-picker #motionClock { color: var(--text-dim); font: 400 12px/16px var(--mono); min-width: 8ch; }
+.motion-list {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 464px;
+  max-height: min(320px, 45dvh);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 10px;
+  border-radius: var(--radius);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.motion-list button {
+  background: var(--raised);
+  border-radius: var(--radius-sm);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 38px;
+  padding: 6px;
+}
+body[data-touch="true"] :is(.policy-switch button, .motion-picker summary, .motion-list button) { min-height: 40px; }
+@media (min-width: 980px) and (max-width: 1199px) {
+  .policy-switch button { padding-inline: 9px; }
+  .motion-picker strong { max-width: 96px; }
+  .motion-picker #motionClock { display: none; }
+}
+
+/* 低高度窗口中菜单靠主控条左侧展开，为机器人留出中央视野。 */
+@media (min-width: 980px) and (max-height: 940px) {
+  .motion-list {
+    left: auto;
+    right: calc(50% + 64px);
+    transform: none;
+    width: min(410px, 39vw);
+  }
+}

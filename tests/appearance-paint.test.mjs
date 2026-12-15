@@ -83,6 +83,28 @@ test("shaderUniforms 把规则压成定长数组", () => {
   assert.equal(uniforms.decals[0].inner, 0.5);
 });
 
+test("竖向圆角图案保留平直边并收圆四角", () => {
+  const paint = paintOf({
+    color: "#111111",
+    decals: [{ shape: "rounded", axis: "x", size: .4, aspect: .5, color: "#ffffff" }],
+  });
+  assert.equal(paint.colorAt(1, .5, .86), "#ffffff", "竖边中段应在图案内");
+  assert.equal(paint.colorAt(1, .69, .86), "#111111", "外侧直角应被圆角裁掉");
+});
+
+test("表面图片使用胸甲局部坐标投影，不增加几何", () => {
+  const paint = paintOf({
+    color: "#111111",
+    textures: [{ axis: "x", center: [0, .2], size: [.1, .2], src: "/brand/mark.png" }],
+  });
+  const uniforms = shaderUniforms(paint);
+  assert.equal(uniforms.textures.length, 1);
+  assert.equal(uniforms.textures[0].face, 1);
+  assert.equal(uniforms.textures[0].depth, .5);
+  assert.deepEqual(uniforms.textures[0].center, [0, .2]);
+  assert.deepEqual(uniforms.textures[0].size, [.1, .2]);
+});
+
 test("规则材质把 uniform 与 varying 注入标准材质", () => {
   const paint = paintOf({
     color: "#112233",
@@ -91,7 +113,7 @@ test("规则材质把 uniform 与 varying 注入标准材质", () => {
   const material = ruleMaterial(shaderUniforms(paint));
   assert.ok(material instanceof THREE.MeshStandardMaterial);
   assert.equal(material.userData.uniforms.uDecalCount.value, 1);
-  assert.equal(material.customProgramCacheKey(), "appearance-rules-v1:2:2:2");
+  assert.equal(material.customProgramCacheKey(), "appearance-rules-v2:2:2:2:2");
 
   const shader = {
     uniforms: {},
@@ -107,6 +129,24 @@ test("规则材质把 uniform 与 varying 注入标准材质", () => {
   assert.equal(shader.uniforms.uDecalCount.value, 1);
 });
 
+test("局部涂装可单独覆盖粗糙度与金属度", () => {
+  const paint = paintOf({
+    color: "#dfe2e4",
+    regions: [{ type: "box", center: [0, 0, 0], size: [.5, .5, .5], color: "#0b1015" }],
+    finish: { roughness: .16, metalness: .32 },
+  });
+  const material = ruleMaterial(shaderUniforms(paint));
+  assert.deepEqual(material.userData.uniforms.uRuleFinish.value.toArray(), [.16, .32, 1]);
+  const shader = {
+    uniforms: {},
+    vertexShader: "#include <common>\nvoid main() {\n#include <begin_vertex>\n}",
+    fragmentShader: "#include <common>\nvoid main() {\n#include <color_fragment>\n#include <roughnessmap_fragment>\n#include <metalnessmap_fragment>\n}",
+  };
+  material.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /ruleHit\) roughnessFactor = uRuleFinish\.x/);
+  assert.match(shader.fragmentShader, /ruleHit\) metalnessFactor = uRuleFinish\.y/);
+});
+
 test("同样容量复用材质，不同容量换容量档位", () => {
   const one = paintOf({ color: "#112233", decals: [{ shape: "circle", axis: "x", size: 0.5, color: "#ff0000" }] });
   const first = ruleMaterial(shaderUniforms(one));
@@ -119,7 +159,7 @@ test("同样容量复用材质，不同容量换容量档位", () => {
   });
   const bigger = ruleMaterial(shaderUniforms(three), first);
   assert.notEqual(bigger, first, "容量变大必须换材质");
-  assert.equal(bigger.customProgramCacheKey(), "appearance-rules-v1:2:2:4");
+  assert.equal(bigger.customProgramCacheKey(), "appearance-rules-v2:2:2:4:2");
 });
 
 // ---------- 与导出端对拍 ----------

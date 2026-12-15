@@ -14,6 +14,7 @@ import {
   downgradeTier,
   isTouchDevice,
   resolveTier,
+  renderPixelRatio,
 } from "../src/simulator/quality.js";
 
 const media = (queries) => (query) => ({ matches: Boolean(queries[query]) });
@@ -128,4 +129,23 @@ test("reset 清空统计，隐藏恢复后不误降档", () => {
   governor.reset();
   for (let i = 0; i < 30; i += 1) tier = governor.frame(10000 + i * 16.7, tier);
   assert.equal(tier, "full");
+});
+test("绘图缓冲区同时受设备像素比、档位和总像素数限制", () => {
+  for (const profile of Object.values(QUALITY_PROFILES)) {
+    for (const [width, height, dpr] of [[320, 568, 3], [1366, 768, 1], [3840, 2160, 2], [5120, 2880, 3]]) {
+      const ratio = renderPixelRatio(profile, width, height, dpr);
+      assert.ok(ratio > 0 && ratio <= Math.min(dpr, profile.dpr));
+      assert.ok(Math.floor(width * ratio) * Math.floor(height * ratio) <= profile.pixels);
+    }
+  }
+  assert.equal(renderPixelRatio(QUALITY_PROFILES.full, 3840, 2160, 2), 1);
+  assert.equal(renderPixelRatio(QUALITY_PROFILES.balanced, 390, 844, 3), 1.5);
+});
+
+test("均衡档使用较小的阴影贴图并限制更新频率", () => {
+  const { full, balanced, light } = QUALITY_PROFILES;
+  assert.equal(full.shadowSize, 2048);
+  assert.equal(balanced.shadowSize, 1024);
+  assert.equal(balanced.shadowHz, 30);
+  assert.equal(light.shadowSize, 0);
 });

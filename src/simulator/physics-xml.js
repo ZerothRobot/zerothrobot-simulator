@@ -14,7 +14,8 @@
  */
 
 import { TERRAIN_SLOT_COUNT } from "./config.js";
-import { airWalls, footballGoalGeoms, rampFaces, rampVertices, terrainBoxes, terrainState, footballBoards, footballBallSpawn, FOOTBALL, FOOTBALL_BALL_BIT } from "./terrain-model.js";
+import { footballGoalGeoms, rampFaces, rampVertices, terrainBoxes, terrainState, footballBoards, footballBallSpawn, FOOTBALL, FOOTBALL_BALL_BIT } from "./terrain-model.js";
+import { tr } from "./i18n.js";
 
 /** 扫描 <default class="X"> 块（支持嵌套），返回 class → geom 默认属性。 */
 function readDefaultClasses(xml) {
@@ -139,9 +140,10 @@ export function terrainXml(xml) {
   // 保留一个明确的平地碰撞体，移除源场景中的重复平面。
   worldbody.querySelector('geom[name="floor"]')?.remove();
   const definitions = terrainBoxes();
-  if (definitions.length > TERRAIN_SLOT_COUNT) throw new Error(`地形最多支持 ${TERRAIN_SLOT_COUNT} 个碰撞组件。`);
+  if (definitions.length > TERRAIN_SLOT_COUNT) throw new Error(tr("地形最多支持 {0} 个碰撞组件。", TERRAIN_SLOT_COUNT));
   definitions.forEach((definition, index) => {
     const isRamp = definition.type === "ramp";
+    const isPlane = definition.type === "plane";
     if (isRamp) {
       const asset = document.querySelector("asset") || document.documentElement.insertBefore(document.createElement("asset"), worldbody);
       const mesh = document.createElement("mesh");
@@ -152,11 +154,14 @@ export function terrainXml(xml) {
     }
     const geom = document.createElement("geom");
     geom.setAttribute("name", `simulator_terrain_${index}`);
-    geom.setAttribute("type", isRamp ? "mesh" : "box");
+    geom.setAttribute("type", isRamp ? "mesh" : (isPlane ? "plane" : "box"));
     geom.setAttribute("pos", `${definition.x} ${definition.y} ${definition.z}`);
     if (isRamp) {
       geom.setAttribute("mesh", `simulator_ramp_${index}`);
       geom.setAttribute("euler", `0 0 ${definition.yaw}`);
+    } else if (isPlane) {
+      // MuJoCo plane 在 XY 方向无限延伸；size 前两项仅用于原生可视化网格，不参与碰撞范围。
+      geom.setAttribute("size", "0 0 0.01");
     } else {
       geom.setAttribute("size", `${definition.sx} ${definition.sy} ${definition.sz}`);
       geom.setAttribute("euler", `0 0 ${definition.yaw || 0}`);
@@ -167,24 +172,10 @@ export function terrainXml(xml) {
     // lightly damped direct-format values that previously allowed foot sink.
     geom.setAttribute("solref", "0.02 1");
     geom.setAttribute("solimp", "0.9 0.95 0.001");
-    geom.setAttribute("contype", index < definitions.length ? "1" : "0");
-    geom.setAttribute("conaffinity", index < definitions.length ? "1" : "0");
+    geom.setAttribute("contype", "1");
+    geom.setAttribute("conaffinity", "1");
     worldbody.append(geom);
   });
-  // 空气墙：四道不可见碰撞体，挡机器人（bit0）也挡球（bit0|BALL_BIT）。
-  for (const wall of airWalls()) {
-    const geom = document.createElement("geom");
-    geom.setAttribute("type", "box");
-    geom.setAttribute("pos", `${wall.x} ${wall.y} ${wall.z}`);
-    geom.setAttribute("size", `${wall.sx} ${wall.sy} ${wall.sz}`);
-    geom.setAttribute("rgba", "0 0 0 0");
-    geom.setAttribute("contype", String(1 | FOOTBALL_BALL_BIT));
-    geom.setAttribute("conaffinity", String(1 | FOOTBALL_BALL_BIT));
-    geom.setAttribute("friction", "0.2 0.05 0.05");
-    geom.setAttribute("solref", "0.02 1");
-    geom.setAttribute("solimp", "0.9 0.95 0.001");
-    worldbody.append(geom);
-  }
   if (terrainState.kind === "football") {
     // 广告板：仅与球碰撞（BALL_BIT 通道），机器人穿过不受影响。
     for (const board of footballBoards()) {

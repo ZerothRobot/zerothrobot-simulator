@@ -16,8 +16,11 @@ const missingGzip = new Set();
 async function readTrackedResponse(response, onProgress) {
   if (!response.ok) throw new Error(`资源加载失败 (${response.status})`);
   if (!response.body) return response.arrayBuffer();
-  const totalHeader = Number(response.headers.get("content-length"));
-  const total = Number.isFinite(totalHeader) && totalHeader > 0 ? totalHeader : null;
+  const header = Number(response.headers.get("content-length"));
+  // 服务端带 Content-Encoding 时浏览器已透明解压：流里的字节是解压后的大小，
+  // 和 content-length（压缩后）不是一个单位，不能拿来算百分比或显示"X / Y"。
+  const decoded = Boolean(response.headers.get("content-encoding"));
+  const total = !decoded && Number.isFinite(header) && header > 0 ? header : null;
   const reader = response.body.getReader();
   const chunks = [];
   let loaded = 0;
@@ -26,7 +29,7 @@ async function readTrackedResponse(response, onProgress) {
     if (done) break;
     chunks.push(value);
     loaded += value.byteLength;
-    onProgress?.({ loaded, total });
+    onProgress?.({ loaded, total: total === null ? null : Math.max(total, loaded), decoded });
   }
   const bytes = new Uint8Array(loaded);
   let offset = 0;
@@ -38,7 +41,20 @@ async function decompressGzip(response, onProgress) {
   // 静态服务器可能对 .gz 文件设置 Content-Encoding: gzip，此时浏览器已解压。
   const bytes = await readTrackedResponse(response, onProgress);
   if (response.headers.get("content-encoding") === "gzip") return bytes;
-  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  if (!(bytes instanceof ArrayBuffer) || bytes.byteLength < 2) {
+    throw new Error("压缩资源读取为空或格式不完整");
+  }
+  // 直接写入 DecompressionStream，避免依赖 Blob.stream().pipeThrough()。
+  // 读写必须并行：等待 readable 消费的同时写入 compressed bytes，避免背压互等。
+  const decompressor = new DecompressionStream("gzip");
+  const outputTask = new Response(decompressor.readable).arrayBuffer();
+  const inputTask = (async () => {
+    const writer = decompressor.writable.getWriter();
+    await writer.write(new Uint8Array(bytes));
+    await writer.close();
+  })();
+  const [output] = await Promise.all([outputTask, inputTask]);
+  return output;
 }
 
 async function readArrayBuffer(response, path, onProgress) {
@@ -52,16 +68,13 @@ async function readArrayBuffer(response, path, onProgress) {
 export async function fetchBinary(path, onProgress) {
   if (path.endsWith(".gz")) return decompressGzip(await cachedFetch(path), onProgress);
   if (supportsGzipDecompression() && !missingGzip.has(path)) {
-    try {
-      const compressed = await cachedFetch(`${path}.gz`);
-      if (compressed.ok && !compressed.headers.get("content-type")?.includes("text/html")) {
-        return await decompressGzip(compressed, onProgress);
-      }
-      missingGzip.add(path);
-    } catch {
-      // 压缩资源不可用时回退到原始文件。
-      missingGzip.add(path);
+    const compressed = await cachedFetch(`${path}.gz`);
+    if (compressed.ok && !compressed.headers.get("content-type")?.includes("text/html")) {
+      // 只有确认不存在压缩文件时才回退。下载或解压异常若回退到原始文件，
+      // 在只发布 .gz 的 Space 上会制造第二个误导性的 404。
+      return await decompressGzip(compressed, onProgress);
     }
+    missingGzip.add(path);
   }
   return readArrayBuffer(await cachedFetch(path), path, onProgress);
 }

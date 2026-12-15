@@ -5,9 +5,11 @@
  */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { ASSET_CACHE_VERSION, cachedFetch, purgeOldAssetCaches } from "../src/shared/asset-cache.js";
+import { ASSET_CACHE_NAME, ASSET_CACHE_VERSION, cachedFetch, purgeOldAssetCaches } from "../src/shared/asset-cache.js";
+import { ASSET_CACHE_PLACEHOLDER, assetCacheNamePlugin } from "../scripts/lib/vite-asset-cache-name.mjs";
 
 function stubCaches() {
   const stores = new Map();
@@ -115,4 +117,18 @@ test("404 立即返回不重试（.gz 探测回退依赖快速 404）", async ()
   const response = await cachedFetch("https://zerothrobot-zerothrobot-simulator.hf.space/a.bin.gz");
   assert.equal(response.status, 404);
   assert.equal(calls.length, 1);
+});
+
+test("启动预取与主程序共用同一个缓存名（HTML 不再手写版本号）", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  // 源码里只允许占位符；写死 v2/v3 会在 bump 后悄悄错位（v2 时代每次访问重下 2.66 MB wasm）。
+  assert.ok(html.includes(`caches.open("${ASSET_CACHE_PLACEHOLDER}")`), "index.html 应使用缓存名占位符");
+  assert.doesNotMatch(html, /origo-assets-v\d/, "index.html 不应手写缓存版本号");
+  assert.equal(ASSET_CACHE_NAME, `origo-assets-v${ASSET_CACHE_VERSION}`);
+
+  // 开发与构建都经过这个 Vite 插件：注入结果必须就是主程序的缓存名。
+  const plugin = assetCacheNamePlugin();
+  const injected = plugin.transformIndexHtml(html);
+  assert.ok(injected.includes(`caches.open("${ASSET_CACHE_NAME}")`), "插件应注入 ASSET_CACHE_NAME");
+  assert.ok(!injected.includes(ASSET_CACHE_PLACEHOLDER), "注入后不应残留占位符");
 });

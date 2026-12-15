@@ -7,10 +7,16 @@
  */
 
 export const QUALITY_PROFILES = {
-  full: { dpr: 2, shadows: true, aa: true },
-  balanced: { dpr: 1.5, shadows: true, aa: true },
-  light: { dpr: 1, shadows: false, aa: false },
+  // shadowHz 为零时不限制阴影刷新频率。均衡档保留环境贴图，关闭轮廓光。
+  full: { pixels: 3840 * 2160, shadowSize: 2048, shadowHz: 0, dpr: 2, shadows: true, aa: true, pbr: true },
+  balanced: { pixels: 2560 * 1440, shadowSize: 1024, shadowHz: 30, dpr: 1.5, shadows: true, aa: true, pbr: true },
+  light: { pixels: 1920 * 1080, shadowSize: 0, shadowHz: 0, dpr: 1, shadows: false, aa: false, pbr: false },
 };
+
+// 只调整绘图缓冲区，CSS 尺寸和相机投影比例保持一致。
+export function renderPixelRatio(profile, width, height, dpr) {
+  return Math.min(profile.dpr, dpr, Math.sqrt(profile.pixels / Math.max(1, width * height)));
+}
 
 export const QUALITY_PREFERENCE_KEY = "origo-simulator-quality";
 

@@ -1,0 +1,15 @@
+/* 自托管品牌字体（许可见 public/fonts/README.md）。
+   与 Zeroth 官网一致：Doto 负责展示标题，Google Sans Flex 负责正文与按钮，
+   IBM Plex Mono 负责标签和读数；中文由 Noto Sans SC 与系统字体承接。
+   缝合像素继续作为展示标题的中文兜底，不再承担大段正文。 */
+@font-face { font-family: "Doto"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/doto/doto-latin-variable.woff2") format("woff2"); }
+@font-face { font-family: "Google Sans Flex"; font-style: normal; font-weight: 400 900; font-display: swap; src: url("/fonts/google-sans-flex/google-sans-flex-latin-variable.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/ibm-plex-mono/ibm-plex-mono-latin-400.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/ibm-plex-mono/ibm-plex-mono-latin-500.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/ibm-plex-mono/ibm-plex-mono-latin-600.woff2") format("woff2"); }
+@font-face { font-family: "Fusion Pixel 12px"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/fusion-pixel/fusion-pixel-12px-zh_hans.woff2") format("woff2"); }
+@font-face { font-family: "Fusion Pixel 12px Mono"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/fusion-pixel/fusion-pixel-12px-mono-zh_hans.woff2") format("woff2"); }
+@font-face { font-family: "Fusion Pixel 10px"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/fusion-pixel/fusion-pixel-10px-zh_hans.woff2") format("woff2"); }
+@font-face { font-family: "Noto Sans SC"; font-style: normal; font-weight: 400 500; font-display: swap; src: url("/fonts/noto-sans-sc/noto-sans-sc-regular.woff2") format("woff2"); }
+@font-face { font-family: "Noto Sans SC"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/noto-sans-sc/noto-sans-sc-semibold.woff2") format("woff2"); }
+@font-face { font-family: "Noto Sans SC"; font-style: normal; font-weight: 700 800; font-display: swap; src: url("/fonts/noto-sans-sc/noto-sans-sc-bold.woff2") format("woff2"); }

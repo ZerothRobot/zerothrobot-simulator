@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { stripVisualMeshes } from "../src/simulator/physics-xml.js";
+import { policies, robots } from "../src/simulator/config.js";
 
 const root = new URL("..", import.meta.url);
 const required = [
@@ -32,6 +34,11 @@ const required = [
   "public/robots.txt",
   "public/404.html",
   "public/fonts/OFL.txt",
+  "public/fonts/doto/doto-latin-variable.woff2",
+  "public/fonts/fusion-pixel/fusion-pixel-12px-zh_hans.woff2",
+  "public/fonts/fusion-pixel/fusion-pixel-12px-mono-zh_hans.woff2",
+  "public/fonts/fusion-pixel/fusion-pixel-10px-zh_hans.woff2",
+  "public/fonts/noto-sans-sc/noto-sans-sc-regular.woff2",
   "src/simulator/assets/silkscreen-latin.woff2",
   "index.html",
   "src/simulator/main.js",
@@ -44,6 +51,7 @@ const compressed = [
   ["public/robot/m1_edu/base_link.STL", "public/robot/m1_edu/base_link.STL.gz"],
   ["public/robot/origo/link_4.STL", "public/robot/origo/link_4.STL.gz"],
   ["public/policies/origo/tracking/origo-supermimic.onnx", "public/policies/origo/tracking/origo-supermimic.onnx.gz"],
+  ["public/policies/origo/velocity/origo-rl-jax-flat-v22-drC-tilt3-ar008-lift030-0009.bin", "public/policies/origo/velocity/origo-rl-jax-flat-v22-drC-tilt3-ar008-lift030-0009.bin.gz"],
   ["node_modules/@mujoco/mujoco/mujoco.wasm", "public/wasm/mujoco.wasm.gz"],
   ["node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm", "public/wasm/ort-wasm-simd-threaded.wasm.gz"],
 ];
@@ -138,14 +146,60 @@ test("Simulator 提供任意地形可用的双击目标控制", () => {
 });
 
 
-test("首次访问引导说明自动行走和手动接管", () => {
+test("首次访问引导是任务式的：五步 + 做对了自动翻页 + 触屏文案", () => {
   const html = readFileSync(new URL("index.html", root), "utf8");
   const onboarding = readFileSync(new URL("src/simulator/onboarding.js", root), "utf8");
-  assert.match(html, /上手 · 1 \/ 5/);
+  const demo = readFileSync(new URL("src/simulator/demo.js", root), "utf8");
   assert.match(html, /guide-progress[^]*?<i><\/i><i><\/i><i><\/i><i><\/i><i><\/i>/);
-  assert.match(onboarding, /双击地面，让它走过去/);
+  assert.match(html, /id="guideSpot"/);
+  assert.match(html, /id="guideStart"/);
+  assert.match(html, /id="guideDemo"/);
+  assert.match(html, /id="demoBar"/);
+  // 五步：调整视角 / 指定落点 / 手动接管 / 切换球衣 / 带球射门
+  for (const key of ["camera", "walk", "control", "skin", "goal"]) {
+    assert.match(onboarding, new RegExp(`key: "${key}"`));
+  }
+  assert.match(onboarding, /双击地面/);
   assert.match(onboarding, /长按地面半秒/);
-  assert.match(onboarding, /全身动作跟踪|参考动作/);
   assert.match(onboarding, /按 Esc 取消/);
-  assert.match(onboarding, /手一推，自动行走立刻停/);
+  assert.match(onboarding, /推动摇杆即切入手动接管/);
+  // 做对了自动翻页，而不是让人自己点"下一步"
+  assert.match(onboarding, /const complete = /);
+  // 自主演示：任何输入都立刻把控制权还回去
+  assert.match(demo, /addEventListener\("pointerdown", interrupt, true\)/);
+  assert.match(demo, /stop\("input"\)/);
+});
+
+test("物理网格副本覆盖全部碰撞网格且明显更小", () => {
+  const scenes = new Set([
+    ...Object.values(robots).map((robot) => robot.scene),
+    ...Object.values(policies).map((policy) => policy.scene).filter(Boolean),
+  ]);
+  for (const scene of scenes) {
+    const xml = readFileSync(new URL(`public/${scene}`, root), "utf8");
+    const directory = scene.slice(0, scene.lastIndexOf("/") + 1);
+    const meshDirectory = xml.match(/<compiler\b[^>]*\bmeshdir="([^"]+)"/)?.[1] || "";
+    const prefix = meshDirectory === "." || !meshDirectory ? "" : `${meshDirectory}/`;
+    const files = stripVisualMeshes(xml).physicsMeshFiles;
+    if (!files.length) continue;
+    let original = 0;
+    let copy = 0;
+    for (const file of files) {
+      const copyPath = new URL(`public/${directory}physics/${file}`, root);
+      const copyCompressed = new URL(`public/${directory}physics/${file}.gz`, root);
+      assert.ok(existsSync(copyPath) || existsSync(copyCompressed), `${directory}physics/${file}`);
+      original += size(`public/${directory}${prefix}${file}`);
+      copy += existsSync(copyPath) ? size(`public/${directory}physics/${file}`) : size(`public/${directory}physics/${file}.gz`);
+    }
+    // 副本承担着把 MuJoCo 编译期 WASM 堆压在 wasm32 2 GB 上限之下的职责
+    // （实测 origo_rl_jax_v22：1.55 GB -> 0.26 GB），所以大体量的场景必须真的小；
+    // 小体量场景的网格全部低于简化阈值，副本是原样复制，只要不更大即可。
+    // origo_rl_jax_old 的源网格是上游自带的精简版（23.8 MB，22 个里 16 个低于 2 万面的简化阈值），
+    // 1 mm 误差上限下副本是 7.7 MB / 15.4 万面，与其它机器人的物理副本（7.5 MB）同一量级，比例放宽到 0.35。
+    const ratioLimit = scene.includes("origo_rl_jax_old") ? 0.35 : 0.25;
+    assert.ok(copy <= original, `${directory}physics 体积 ${copy} 不应超过原始 ${original}`);
+    if (original > 10 * 1024 * 1024) {
+      assert.ok(copy < original * ratioLimit, `${directory}physics 体积 ${copy} 相对原始 ${original}`);
+    }
+  }
 });

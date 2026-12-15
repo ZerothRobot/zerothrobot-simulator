@@ -1,0 +1,92 @@
+/* ==========================================================================
+   顶栏：品牌 / 策略任务卡 / 状态簇
+   ========================================================================== */
+
+.top-bar {
+  align-items: center;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--hair);
+  display: grid;
+  gap: 20px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  left: 0;
+  padding: 20px 24px 16px;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  top: 0;
+  z-index: 5;
+}
+/* 官网顶部的浅青识别条；只承担品牌识别，不增加额外入口。 */
+.top-bar::before {
+  background: var(--accent-fill);
+  content: "";
+  height: 4px;
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.top-bar > * { pointer-events: auto; }
+
+.brand { align-items: center; color: var(--text); display: flex; gap: 11px; text-decoration: none; white-space: nowrap; }
+.brand-logo { display: block; height: 30px; object-fit: contain; width: 30px; }
+:root[data-theme="dark"] .brand-logo { filter: invert(1); }
+.brand-text { display: grid; gap: 2px; }
+.brand-text small { color: var(--text-faint); font: 500 12px/12px var(--mono); letter-spacing: 3px; }
+.brand-text strong { font: 700 20px/20px var(--display-10); letter-spacing: .04em; text-transform: uppercase; }
+
+
+.top-selectors { align-items: center; display: flex; gap: 8px; min-width: 0; }
+.top-main-actions { align-items: center; display: flex; gap: 8px; }
+.top-status { align-items: center; display: flex; gap: 12px; justify-self: end; }
+
+.quality-control { align-items: center; color: var(--text-faint); display: flex; font: 500 12px/14px var(--mono); gap: 6px; letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
+.quality-control select { border: 0; font-size: 12px; padding: .18rem .2rem; }
+.clock { color: var(--text-faint); font: 400 12px/14px var(--mono); white-space: nowrap; }
+
+/* 引擎状态：方形指示灯 */
+.pill { align-items: center; color: var(--text-faint); display: flex; font: 500 12px/14px var(--mono); gap: 7px; letter-spacing: 1px; white-space: nowrap; }
+.pill::before { background: currentColor; content: ""; height: 6px; width: 6px; }
+.pill.ready { color: var(--ok); }
+.pill.ready::before { animation: pill-breathe 2.4s var(--ease) infinite; }
+.pill.error { color: var(--fail); }
+@keyframes pill-breathe { 50% { opacity: .4; } }
+
+.top-manual {
+  align-items: center;
+  background: var(--raised);
+  border: 1px solid var(--hair-strong);
+  border-radius: var(--radius-pill);
+  color: var(--text-dim);
+  cursor: pointer;
+  display: inline-flex;
+  font: 500 12px/12px var(--mono);
+  height: 32px;
+  letter-spacing: 1px;
+  justify-content: center;
+  width: var(--help-width, auto);
+  padding: 0 var(--help-padding, 13px);
+  text-transform: uppercase;
+}
+/* 紧凑布局使用问号图标。 */
+.manual-text { display: var(--help-text, inline); }
+.manual-ic { display: var(--help-icon, none); fill: none; height: 18px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; width: 18px; }
+.top-manual:hover { border-color: var(--text-faint); color: var(--text); }
+
+.gh-link {
+  align-items: center;
+  background: var(--raised);
+  border: 1px solid var(--hair-strong);
+  border-radius: 50%;
+  color: var(--text-dim);
+  display: inline-flex;
+  height: 32px;
+  justify-content: center;
+  text-decoration: none;
+  transition: border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+  width: 32px;
+}
+.gh-link:hover { border-color: var(--text-faint); color: var(--text); }
+.github-mark { display: block; fill: currentColor; flex: 0 0 16px; height: 16px; width: 16px; }
+.gh-label { display: none; }
