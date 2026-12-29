@@ -83,6 +83,7 @@ for (const file of await readdir(join(output, "assets"))) {
   if (file.endsWith(".wasm")) await unlink(join(output, "assets", file));
 }
 
+for (const file of policies.bridgeWalk.recoveryFiles) await copyPreferredAsset(file);
 const sceneOwners = new Map();
 for (const item of [...Object.values(robots), ...Object.values(policies)]) {
   if (item.scene) sceneOwners.set(item.scene, item);

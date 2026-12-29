@@ -408,9 +408,11 @@ export function buildRobot(asset) {
       if (geom.getAttribute("contype") !== "0" && [...body.children].some((other) =>
         other !== geom && other.tagName === "geom" && other.getAttribute("mesh") === geom.getAttribute("mesh")
         && other.getAttribute("contype") === "0")) continue;
+      if (asset.document.documentElement.getAttribute("model") === "mini3" && geom.getAttribute("class") === "collision") continue;
       const source = meshes.get(attribute(geom, "mesh"));
       if (!source) throw new Error(tr("缺少机器人网格：{0}", attribute(geom, "mesh")));
       const mesh = source.clone(true);
+      if (attribute(geom, "mesh") === "head_Link.STL") mesh.name = "head_link";
       const rgba = vector(attribute(geom, "rgba"), 4, null);
       const materialRole = attribute(geom, "material") || null;
       // PBR 档位必须跟"这件是什么材质"走：多数 MJCF 不写 material，只给一个中性灰 rgba，

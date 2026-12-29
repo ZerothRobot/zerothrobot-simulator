@@ -119,7 +119,7 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
         gamepadConnected = false;
         gamepadActing = false;
         controllerState.joystick.left.x = controllerState.joystick.left.y = 0;
-        controllerState.joystick.right.x = 0;
+        controllerState.joystick.right.x = controllerState.joystick.right.y = 0;
         recomputeCommand();
       }
       return;
@@ -142,6 +142,7 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
     controllerState.joystick.left.x = readStick(pad, layout.leftX, layout.deadZone);
     controllerState.joystick.left.y = readStick(pad, layout.leftY, layout.deadZone);
     controllerState.joystick.right.x = readStick(pad, layout.rightX, layout.deadZone);
+    controllerState.joystick.right.y = readStick(pad, layout.rightX + 1, layout.deadZone);
     gamepadLabel = describeGamepad(pad);
     // 手柄是否正在给输入：摇杆出死区或任意键按下。只在状态翻转时上报，
     // 避免每帧重复计算设备能力与画质。
@@ -470,6 +471,11 @@ export function createUserControls({ $, THREE, terrainState, TERRAIN_AREA, getCo
   });
     return {
       configureCommandControls, pollGamepad, gamepadInfo, recomputeCommand, resetJoysticks, clearWalkTarget, setWalkTarget,
+      get centered() {
+        const { left, right } = controllerState.joystick;
+        return ![0,1,2].some(i => keyboardAxis(i) !== null) &&
+          [left.x,left.y,right.x,right.y].every(value => value === 0);
+      },
       get walkTarget() { return walkTarget; },
       controllerState,
       install() { installJoystick("leftJoystick", "left"); installJoystick("rightJoystick", "right"); installKeyboardControl(); },

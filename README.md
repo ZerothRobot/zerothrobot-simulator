@@ -58,6 +58,14 @@ Open [localhost:5173](http://127.0.0.1:5173/) or the URL printed by Vite. To cho
 | `npm run test:browser` | Run desktop and mobile browser checks |
 | `npm run deploy:space` | Preview a Space release without pushing |
 
+## Bridge fall recovery
+
+Open [Bridge in velocity mode](http://127.0.0.1:5173/?robot=bridge) and quickly drag the torso to knock it over. Release the movement keys and center both sticks. Walk stops while the robot settles under damping with simulator-side soft joint limits. Recovery requires 0.5 continuous seconds at 31.8°–148.2° tilt with joint speeds below 0.5 rad/s and body angular speed below 0.25 rad/s. Any violation resets the timer.
+
+The simulator loads F15L or K27 on demand (per-channel dynamic INT8, about 7.5 MB each compressed), prepares the pose, and holds the final standing target. The simulator hands control back to Walk after two seconds in hold. After a preparation timeout, the simulator retries up to three times per fall. Each retry requires all entry conditions to be met again. Use Reset if recovery stops. Motion tracking runs independently.
+
+Run `npm run test:getup` to check 12 initial poses, two seconds of standing with both feet loaded, and eight impacts during walking on flat ground in MuJoCo WASM. These simulation cases do not establish hardware readiness or guarantee recovery from every fall.
+
 ## Gamepad setup
 
 Press a button or move a stick after the page loads so the browser can expose the controller through `navigator.getGamepads()`. The simulator supports Xbox and compatible controllers on Windows, macOS, and Linux. It can detect devices with missing mappings or reassigned indices and allows a 1.2-second grace period for brief disconnects.

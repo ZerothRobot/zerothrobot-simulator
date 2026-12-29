@@ -18,6 +18,9 @@ import { createPhysicsLens } from "./physics-lens.js";
 import {
   arrowMaxFor, DRAG_ARROW_LIMIT, DRAG_FORCE_PER_WEIGHT, DRAG_MAX_SPEED, DRAG_TILT_FULL, DRAG_TILT_TAPER, dragForce, dragRatio, leverLimitFor, MIN_LEVER, pointVelocity, robotWeight, SHOVE_COOLDOWN, SHOVE_COUPLE, SHOVE_SECONDS, SHOVE_TORQUE_IMPULSE, shoveForce, stabilityGuard, wrenchAt,
 } from "./drag-force.js";
+import { createBridgeRecovery } from "./bridge-recovery.js";
+import { bridgeInference } from "./bridge-getup.js";
+import bridgeRecoveryConfig from "./bridge-getup-config.json";
 import { createFallTracker } from "./fall.js";
 import { createLongPress } from "./long-press.js";
 import { classifySimulatorError } from "./errors.js";
@@ -78,6 +81,7 @@ import {
   POLICY_PHYSICS_STEPS,
   TERRAIN_AREA,
   TERRAIN_SLOT_COUNT,
+  bridgeRecoveryAssets,
   policies,
   robots,
 } from "./config.js";
@@ -473,6 +477,48 @@ const shoveForceVec = { x: 0, y: 0, z: 0 };
 const shoveWrench = new Float64Array(6);
 const shoveCounter = new Float64Array(6);
 const fall = createFallTracker();
+// Load just the selected expert after settling. The simulator keeps damping while it downloads.
+const bridgeExperts = new Map();
+async function loadBridgeExpert(name) {
+  if (bridgeExperts.has(name)) return bridgeExperts.get(name);
+  const [network, reference] = bridgeRecoveryAssets(name);
+  const [weights, goals] = await Promise.all([
+    fetchBinary(publicAsset(network)), fetchBinary(publicAsset(reference)), loadOrtRuntime(),
+  ]);
+  const session = await ort.InferenceSession.create(new Uint8Array(weights), {executionProviders:["wasm"]});
+  const infer = bridgeInference(ort,session,new Float32Array(goals));
+  bridgeExperts.set(name,infer);
+  return infer;
+}
+const bridgeRecovery = createBridgeRecovery(bridgeRecoveryConfig, loadBridgeExpert);
+
+function showBridgeRecoveryStatus() {
+  const labels = {
+    waiting: tr("等待身体停止移动"), center: tr("请松开方向键并回中摇杆"),
+    loading: tr("正在加载起身策略"), prepare: tr("正在调整姿态"),
+    rise: tr("正在起身"), settling: tr("正在保持站姿"), hold: tr("正在保持站姿"),
+    failed: tr("起身中止，请复位"), walk: tr("物理引擎已就绪"),
+  };
+  setStatus(labels[bridgeRecovery.phase],bridgeRecovery.error ? "error" : "ready");
+}
+
+async function updateBridgeRecovery() {
+  const prior = bridgeRecovery.phase;
+  const recovering = await bridgeRecovery.update(data, userControls.centered, !!robotDrag && dragState.appliedForce > 0);
+  if (recovering && userControls.walkTarget) { userControls.clearWalkTarget(); userControls.recomputeCommand(); }
+  if (prior !== bridgeRecovery.phase) {
+    showBridgeRecoveryStatus();
+    if (bridgeRecovery.error) console.warn("Bridge",bridgeRecovery.error);
+    if (prior === "walk" || (prior === "hold" && recovering)) {
+      // 退出 Walk 时结束这次拖拽，避免按住指针继续拉扯倒地中的 Bridge。
+      robotDrag?.release();
+      simulation.bridgeWalkFrames = [];
+      simulation.action.fill(0);
+      policyRuntime.reset();
+    }
+  }
+  return recovering;
+}
 
 let shoveCount = 0; // 推倒冲量触发次数（自测与标定用）
 // 实测身高（米）：模型加载后从渲染网格量出来，覆盖 config 里那个"根连杆生成高度"。
@@ -707,14 +753,14 @@ let ortRuntimePromise = null;
 function loadOrtRuntime(track) {
   if (ortRuntimePromise) return ortRuntimePromise;
   ortRuntimePromise = (async () => {
-    setStatus(tr("正在准备策略运行时…"));
+    if (track) setStatus(tr("正在准备策略运行时…"));
     // 运行时 WASM 与它的模块胶水脚本互不依赖：并行取回，省掉胶水那段串行网络往返。
     const [ortUrl, ortModuleUrl] = await Promise.all([
       createWasmUrl(publicAsset("wasm/ort-wasm-simd-threaded.wasm"), track?.("ort", "wasm/ort-wasm-simd-threaded.wasm")),
       createModuleUrl(ortMjsUrl),
     ]);
     ort.env.wasm.wasmPaths = { mjs: ortModuleUrl, wasm: ortUrl };
-    setStatus(tr("策略运行时已就绪"));
+    if (track) setStatus(tr("策略运行时已就绪"));
   })();
   ortRuntimePromise.catch(() => { ortRuntimePromise = null; });
   return ortRuntimePromise;
@@ -1880,6 +1926,8 @@ function reset() {
   if (!model || !data || !activePolicy) return;
   mujoco.mj_resetData(model, data);
   simulation.referenceFrame = 0;
+  if (bridgeRecovery.phase !== "walk") setStatus(tr("物理引擎已就绪"), "ready");
+  bridgeRecovery.reset();
   fall.reset(); // 复位后是站着的：倒地状态与推倒冲量一起清掉
   shove.active = false;
   shove.cooldownUntil = 0; // 仿真时间被 mj_resetData 归零，冷却截止时间必须跟着清，否则复位后好一阵子都推不倒
@@ -2147,6 +2195,7 @@ function trackGestureSpeed(event) {
 
 /** 手势够快就在抓取点上打一个推倒冲量；已经在倒、冷却中、机型不支持时什么都不做。 */
 function maybeShove() {
+  if (activeRobotKey === "bridge" && (activePolicy?.mode !== "bridgeWalk" || bridgeRecovery.phase !== "walk")) return;
   if (!dragState.shove || !robotDrag || !data || shove.active) return;
   if (data.time < shove.cooldownUntil || fall.phase !== "up") return;
   const bodyId = robotDrag.bodyId;
@@ -2296,6 +2345,8 @@ function installRobotDrag() {
     const start = pointOnDragPlane(new THREE.Vector3());
     if (!start) return;
     robotDrag = {
+      release,
+      pointerId: event.pointerId,
       start,
       vector: new THREE.Vector3(),
       object: hit.object,
@@ -2338,6 +2389,7 @@ function installRobotDrag() {
   }, true);
   const release = (event) => {
     if (!robotDrag) return;
+    const pointerId = event?.pointerId ?? robotDrag.pointerId;
     robotDrag = null;
     applyDragForce(); // robotDrag 已空：把上一拍施过力的连杆归零，暂停时也不会留残余外力
     dragState.appliedForce = 0;
@@ -2345,7 +2397,7 @@ function installRobotDrag() {
     dragState.limited = false;
     hideDragUi();
     view.orbit.enabled = true;
-    if (event && canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
     canvas.style.cursor = "";
     // 松手也不弹提示：点击（没拖动）本就什么都不该发生，真拖动时力箭头已经说明了结果。
     event?.preventDefault();
@@ -2362,12 +2414,21 @@ const simulationStep = async (isCurrent) => {
     applyDragForce();
     snapshotPose(); // 记下这一步之前的全身位姿，渲染插值用
     const inferStart = performance.now();
-    if (!await policyRuntime.step(isCurrent) || !isCurrent()) return;
+    const recovering = activePolicy.mode === "bridgeWalk" && await updateBridgeRecovery();
+    if (!isCurrent()) return;
+    if (!recovering && (!await policyRuntime.step(isCurrent) || !isCurrent())) return;
     lastInferMs = performance.now() - inferStart;
     pushInferSample(lastInferMs);
     for (let index = 0; index < physicsStepsPerPolicy; index += 1) {
-      policyRuntime.applyControl(index);
-      mujoco.mj_step(model, data);
+      if (recovering) {
+        const phase = bridgeRecovery.phase;
+        bridgeRecovery.control(data,index,userControls.centered);
+        if (phase !== bridgeRecovery.phase) showBridgeRecoveryStatus();
+        bridgeRecovery.stepPhysics(mujoco, model, data);
+      } else {
+        policyRuntime.applyControl(index);
+        mujoco.mj_step(model, data);
+      }
     }
     simulation.elapsed = data.time;
 
@@ -2412,7 +2473,8 @@ const simulationLifecycle = createSimulationLifecycle({
   },  onStateChange: (running, reason) => {
     $("start").textContent = reason === "hidden" || reason === "suspended" ? tr("继续") : running ? tr("暂停") : tr("开始");
     // 恢复运行时必须把暂停文案撤掉，否则会出现"按钮是暂停、状态写着已暂停"的自相矛盾。
-    if (running) setStatus(tr("物理引擎已就绪"), "ready");
+    if (running && activePolicy?.mode === "bridgeWalk") showBridgeRecoveryStatus();
+    else if (running) setStatus(tr("物理引擎已就绪"), "ready");
     else if (reason === "hidden") setStatus(tr("已自动暂停（回到本页会自动继续）"), "ready");
   },
 });
@@ -3247,7 +3309,7 @@ initializeMujoco()
         robotPose: () => (data ? { x: data.qpos[0], y: data.qpos[1], z: data.qpos[2] } : null),
         dragState: () => ({ ...dragState }),
         // 倒地 / 起身状态（标定与自测用）：phase = up / down / rising；shoves = 推倒冲量触发次数。
-        fallState: () => ({ phase: fall.phase, fellAt: fall.fellAt, shoves: shoveCount, ...fall.stats }),
+        fallState: () => ({ recovery: bridgeRecovery.phase, expert: bridgeRecovery.expert, phase: fall.phase, fellAt: fall.fellAt, shoves: shoveCount, ...fall.stats }),
         // 推倒冲量（标定与自测用）：在机身正上方 height 处、朝 (dirX, dirY) 方向打一个力偶。
         shove: ({ height = .62, dirX = 1, dirY = 0, speed = 4000, seconds = SHOVE_SECONDS, torqueImpulse = SHOVE_TORQUE_IMPULSE, couple = SHOVE_COUPLE } = {}) => {
           if (!data || !model) return null;

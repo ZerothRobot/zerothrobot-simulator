@@ -62,6 +62,15 @@ npm run dev
 
 ---
 
+## Bridge 倒地起身
+
+启动后打开 [Bridge 速度跟踪](http://127.0.0.1:5173/?robot=bridge)，快速拖拽上身并松开。倒地后 Walk 退出，仿真器在等待期间施加阻尼和柔性限位。按策略团队的对接要求，手柄摇杆须回中。网页将方向键和虚拟摇杆也视为移动输入。机身倾角在 31.8°～148.2°、最大关节角速度小于 0.5 rad/s、机身角速度模长小于 0.25 rad/s 时开始计时。每 2 ms 检查一次，连续满足 0.5 秒才允许起身。任一条件超限都会重新计时。
+
+初始机体重力 x 分量 ≥ 0.5 时选择俯卧 F15L，否则选择仰卧 K27。首次按需加载对应权重，采用逐通道动态 INT8 量化，每套压缩后约 7.5 MB。先调整姿态，再用真实反馈预热网络，原包站起后保持末帧目标。仿真器在保持站姿 2 秒后交回 Walk。仅在姿态调整超时时，仿真器每次倒地最多重试 3 次，每次重试前都要重新满足全部启动条件。反馈越界或第 4 次尝试仍超时会中止起身，点击复位可回到 Walk。全身动作跟踪不会触发起身。
+
+- 运行 `npm run test:getup` 验证对接包的 12 组初姿、末尾连续 2 秒的站姿与双脚承重、恢复行走和 8 组行走受冲击场景。使用本项目的 MuJoCo WASM、平地和实际策略，初姿只读取关节与机身位置、速度。该测试不等同于原生 MuJoCo 4.0 的逐帧哈希校验，也不保证每种跌倒都能恢复。
+- 重新导入时使用安装了 NumPy 的 Python 执行 `python scripts/import-bridge-v2.py <解压后的模型目录> <解压后的get_up_contract目录>`。安装 onnx 和 onnxruntime 后执行 `python scripts/quantize-bridge-getup.py` 生成 INT8 副本，保留 FP32 原件，再运行 `npm run assets:compress`。模型来自 [mini3_develop_v2.0](https://github.com/ZerothRobot/openbridge-description/tree/mini3_develop_v2.0)，OBJ 按原三角面转换为 STL。仅用于浏览器仿真。
+
 ## 手柄设置
 
 - 浏览器侧的约束：**页面加载后需要有一次手柄输入**，`navigator.getGamepads()` 才会返回设备；在此之前页面看不到手柄，属浏览器策略

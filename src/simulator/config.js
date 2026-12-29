@@ -105,6 +105,11 @@ const bridgeMotionPolicies = () => ({
   },
 });
 
+export function bridgeRecoveryAssets(name) {
+  const base = "policies/bridge/getup/" + name;
+  return [base + "-int8.onnx", base + ".bin"];
+}
+
 export const policies = {
   // v1.0 单 goal 通道（69 维观测 + 520 维 Cuboi 参考特征）。界面上隐藏：
   // 参考特征生成器不在交付包里，这条通道只能喂占位参考，用户不必看到；
@@ -113,7 +118,7 @@ export const policies = {
   // OpenBridge / Mini3 Walk（板卡权重 sdk_98_01.onnx，SHA-256 abf0e7c5…）。
   // 观测 72 维单帧堆 10 帧 = 720；动作 21 维模型序，target = 默认角 + 0.25 * clip(action)。
   // 模型序与仿真器关节序不同（腰部在物理序第 16 位），换算在 bridge-walk.js。
-  bridgeWalk: { robot: "bridge", taskType: "velocity", taskLabel: tr("速度指令控制"), label: tr("速度跟踪"), name: tr("Bridge 速度跟踪"), file: "/policies/bridge/walk/bridge-walk-98-01.onnx", mode: "bridgeWalk", inputSize: BRIDGE_WALK_INPUT_SIZE, defaultPose: BRIDGE_WALK_DEFAULT_POSE, actionScale: Array(21).fill(.25), kp: bridgeKp, kd: bridgeKd, effort: bridgeEffort, commandRanges: { vx: [-.35, .35], vy: [-.2, .2], yaw: [-.6, .6] }, commandDefaults: [.25, .2, .5], navMinForward: .2, note: "限幅按 20 s 长跑实测定的：vx < 0.18 完全不动（死区），0.32/0.35 稳定（实际 0.28/0.30，偏航漂移 <1°/s），0.38 起步态崩掉（实际掉到 0.19，偏航 −8.9°/s，等于原地画圈）；所以上限 0.35、默认 0.25。yaw > 0.75 会反着转（0.8 实测 −0.82），限 ±0.6；vy 跟踪极弱（0.3 只出 0.05），限 ±0.2。导航末段用 navMinForward 0.2 越过死区。2026-11-20 板卡 Walk 权重（2.15 MB，SHA-256 abf0e7c5…，与部署包一致）。观测 72 维单帧堆 10 帧；速度量纲为物理单位（缩放均为 1），整帧裁剪 ±100；指令范围 vx −0.4~0.5、vy ±0.3、yaw ±1。默认站姿比 SuperMimic 更深（髋 −0.4、膝 0.8）。" },
+  bridgeWalk: { recoveryFiles: ["F15L","K27"].flatMap(bridgeRecoveryAssets), robot: "bridge", taskType: "velocity", taskLabel: tr("速度指令控制"), label: tr("速度跟踪"), name: tr("Bridge 速度跟踪"), file: "/policies/bridge/walk/bridge-walk-98-01.onnx", mode: "bridgeWalk", inputSize: BRIDGE_WALK_INPUT_SIZE, defaultPose: BRIDGE_WALK_DEFAULT_POSE, actionScale: Array(21).fill(.25), kp: bridgeKp, kd: bridgeKd, effort: bridgeEffort, commandRanges: { vx: [-.35, .35], vy: [-.2, .2], yaw: [-.6, .6] }, commandDefaults: [.25, .2, .5], navMinForward: .2, note: "限幅按 20 s 长跑实测定的：vx < 0.18 完全不动（死区），0.32/0.35 稳定（实际 0.28/0.30，偏航漂移 <1°/s），0.38 起步态崩掉（实际掉到 0.19，偏航 −8.9°/s，等于原地画圈）；所以上限 0.35、默认 0.25。yaw > 0.75 会反着转（0.8 实测 −0.82），限 ±0.6；vy 跟踪极弱（0.3 只出 0.05），限 ±0.2。导航末段用 navMinForward 0.2 越过死区。2026-11-20 板卡 Walk 权重（2.15 MB，SHA-256 abf0e7c5…，与部署包一致）。观测 72 维单帧堆 10 帧；速度量纲为物理单位（缩放均为 1），整帧裁剪 ±100；指令范围 vx −0.4~0.5、vy ±0.3、yaw ±1。默认站姿比 SuperMimic 更深（髋 −0.4、膝 0.8）。" },
   // Mini3 四动作（Cuboi SuperMimic 29642 小地形微调，robot-policy-onnx v1.1）：
   // 观测 690 与 bridge 相同，参考拆成 5 个张量，动作来自 motions/<动作>.json.gz。
   // 四个动作共用同一份 policy.onnx（实测四份权重功能等价，误差 ≤ 8.3e-7）。
@@ -171,7 +176,7 @@ export const robots = {
   //     已经倒地的机器人用 fallenForcePerWeight，保证倒了也拖得动。
   // height 是根连杆的生成高度（qpos[2]，接近 IMU 高度），不是机器人的身高。
   // standingHeight 是脚底到头顶的实测身高，只用于界面展示；加载后会被渲染网格的实测值覆盖。
-  bridge: { label: "Bridge", name: tr("Bridge · 21 自由度"), scene: "robot/bridge/bridge.xml", jointNames: bridgeJointNames, actuatorNames: bridgeJointNames.map(name => `${name}_ctrl`), height: .43625, standingHeight: .87, camera: [1.4, -2.2, 1.05], target: .65, defaultPolicy: "bridgeWalk", drag: { forcePerWeight: .6 } },
+  bridge: { label: "Bridge", name: tr("Bridge · 21 自由度"), scene: "robot/bridge/bridge.xml", jointNames: bridgeJointNames, actuatorNames: bridgeJointNames.map(name => `${name}_ctrl`), height: .43625, standingHeight: .87, camera: [1.4, -2.2, 1.05], target: .65, defaultPolicy: "bridgeWalk", drag: { forcePerWeight: .275, maxSpeed: 4 } },
   m1Edu: { label: "M1-EDU", name: tr("M1-EDU · 18 自由度"), scene: "robot/m1_edu/m1_edu.xml", jointNames: m1EduJointNames, actuatorNames: m1EduJointNames.map(name => name.replace(/_joint$/, "_joint_motor")), height: .275, standingHeight: .28, camera: [1.05, -1.8, .82], target: .42, defaultPolicy: "m1EduVelocity", drag: { forcePerWeight: .12, stabilize: true, tiltFull: .9995, tiltTaper: .99, fallenForcePerWeight: 1 } },
   // skins 是界面能力开关：只有 Roborigo 读取皮肤清单与缩略图，其他机型使用固定商品外观。
   origo: { label: "Roborigo", name: tr("Roborigo · 21 自由度"), scene: "robot/origo/origo.xml", jointNames: origoJointNames, actuatorNames: origoJointNames.map(name => name.replace(/_joint$/, "_joint_motor")), height: .40, standingHeight: .66, camera: [1.5, -2.8, 1.35], target: .32, defaultPolicy: "origoRlJaxPosture0319", skins: true, drag: { forcePerWeight: .6, shove: true } },

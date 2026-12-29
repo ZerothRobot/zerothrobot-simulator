@@ -187,7 +187,7 @@ for (const { key, mjcf } of ROBOTS) {
 
     // 仍被引用的网格必须都是非视觉的（物理需要）。
     const remaining = [...stripped.xml.matchAll(/<geom\b[^>]*mesh="([^"]+)"/g)].map((match) => match[1]);
-    assert.deepEqual(remaining.sort(), [...stripped.physicsMeshFiles].sort().map((file) => {
+    assert.deepEqual([...new Set(remaining)].sort(), [...stripped.physicsMeshFiles].sort().map((file) => {
       const declaration = meshDeclarations(xml).find((item) => item.file === file);
       return declaration ? declaration.name : file;
     }).sort());
@@ -201,7 +201,7 @@ for (const { key, mjcf } of ROBOTS) {
 
 test("物理剥离移除的网格数量符合各机器人资产结构", () => {
   const expectations = {
-    bridge: { geoms: 24, files: ["left_ankle_roll_link.STL", "right_ankle_roll_link.STL"] },
+    bridge: { geoms: 23, files: ["foot_forefoot_collision.STL", "foot_heel_collision.STL", "foot_upper_collision.STL", "left_fist_collision.STL", "right_fist_collision.STL"] },
     origo: { geoms: 22, files: [] },
     m1_edu: { geoms: 22, files: ["imu_Link.STL"] },
   };

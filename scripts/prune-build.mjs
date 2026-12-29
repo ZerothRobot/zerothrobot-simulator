@@ -60,7 +60,7 @@ async function pruneCompressed(directory) {
 }
 
 // 运行时可能请求的策略资源（与 Space 产物的搬运口径一致）。
-const referenced = new Set();
+const referenced = new Set(policies.bridgeWalk.recoveryFiles);
 for (const policy of Object.values(policies)) {
   for (const key of ["file", "jsManifest", "jsWeights", "motionFile"]) {
     if (policy[key]) referenced.add(policy[key].replace(/^\/+/, ""));
